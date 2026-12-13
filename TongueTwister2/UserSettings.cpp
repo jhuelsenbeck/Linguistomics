@@ -28,6 +28,7 @@ UserSettings::UserSettings(void) {
     numIndelCategories          = 1;
     useOnlyCompleteWords        = false;
     useClockConstraint          = false;
+    estimateTopology            = false;
     firstBurnLength             = 0;
     preburninLength             = 0;
     tuneLength                  = 0;
@@ -85,6 +86,13 @@ void UserSettings::readCommandLineArguments(int argc, char* argv[]) {
         .default_value(std::string("no"))
         .choices("yes", "no")
         .help("Clock constrained (yes) or unconstrained (no) branch lengths");
+    
+    // tree topology (the value is checked below and not with choices(): an
+    // argument with choices() rejects the option that follows it on the
+    // command line)
+    program.add_argument("-t", "--topology")
+        .default_value(std::string("no"))
+        .help("Estimate the tree topology (yes) or keep the topology of the input tree (no)");
     
     // complete words only
     program.add_argument("-c", "--complete")
@@ -244,6 +252,11 @@ void UserSettings::readCommandLineArguments(int argc, char* argv[]) {
     std::string clockStr = program.get<std::string>("-lc");
     useClockConstraint = (clockStr == "yes");
     
+    std::string topologyStr = program.get<std::string>("-t");
+    if (topologyStr != "yes" && topologyStr != "no")
+        Msg::error("Unknown option \"" + topologyStr + "\" for --topology (yes/no)");
+    estimateTopology = (topologyStr == "yes");
+    
     std::string completeStr = program.get<std::string>("-c");
     useOnlyCompleteWords = (completeStr == "yes");
     
@@ -309,6 +322,18 @@ void UserSettings::readJsonSettings(void) {
             Msg::error("Unknown option" + res);
         if (useClockConstraint == true)
             Msg::error("Molecular clock not yet supported");
+        }
+
+    it = j.find("Topology");
+    if (it != j.end())
+        {
+        std::string res = getVariable(j, "Topology");
+        if (res == "no")
+            estimateTopology = false;
+        else if (res == "yes")
+            estimateTopology = true;
+        else
+            Msg::error("Unknown option" + res);
         }
 
     it = j.find("BrlenPriorVal");
@@ -431,6 +456,10 @@ void UserSettings::print(void) {
         std::cout << "   * Matrix exponential backend              = cpu-batched" << std::endl;
     else if (matrixExpBackend == gpuBatched)
         std::cout << "   * Matrix exponential backend              = gpu-batched" << std::endl;
+    if (estimateTopology == false)
+        std::cout << "   * Tree topology                           = fixed (the input tree)" << std::endl;
+    else
+        std::cout << "   * Tree topology                           = estimated" << std::endl;
     if (useClockConstraint == false)
         std::cout << "   * Branch length constraints               = unconstrained" << std::endl;
     else

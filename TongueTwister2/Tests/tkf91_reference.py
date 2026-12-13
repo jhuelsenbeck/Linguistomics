@@ -30,6 +30,8 @@ that the C++ tests read:
                          two of the taxa
     toy4_reference.txt   the log of chain(...) for each word of toy4.json,
                          on the tree of the taxa that the word has
+    toy5.json            a five-taxon case for the test of the topology move
+                         (that test needs no reference values)
     branch_factors_reference.txt
                          B, E, H and N of equation (1) for a grid of rates
                          and branch lengths, computed with 300 digits
@@ -436,6 +438,20 @@ WORDS4 = [    # one alignment per word; a word has the taxa that are listed
     [{"A": 1, "C": 1}, {"C": 2}, {"A": 0, "C": 0}],
 ]
 
+# The five-taxon case, for the test of the topology move. The unrooted tree
+# is A and B on x, C on y, D and E on z, with x joined to y and y to z.
+NAMES5 = ["A", "B", "C", "D", "E"]
+ADJ5 = {"A": {"x": 0.1}, "B": {"x": 0.08}, "C": {"y": 0.12}, "D": {"z": 0.1}, "E": {"z": 0.09},
+        "x": {"A": 0.1, "B": 0.08, "y": 0.05}, "y": {"x": 0.05, "C": 0.12, "z": 0.07},
+        "z": {"y": 0.07, "D": 0.1, "E": 0.09}}
+NEWICK5 = "((A,B),(C,(D,E)));"
+WORDS5 = [    # few words, so that the data leave several topologies with some probability
+    [{"A": 0, "B": 0, "C": 1, "D": 1, "E": 1}, {"A": 2, "B": 2, "C": 2, "D": 3, "E": 3}, {"A": 1, "B": 3, "C": 1, "D": 3, "E": 1}],
+    [{"B": 0, "C": 0, "D": 1, "E": 1}, {"B": 2, "C": 2, "D": 2, "E": 2}],
+    [{"A": 1, "C": 3, "D": 1, "E": 3}, {"C": 0, "D": 0}],
+    [{"A": 0, "B": 0, "D": 1}, {"B": 2}],
+]
+
 
 def write_json(path, names, newick, brlens, words):
     """words: list of (taxa of the word, alignment as a list of columns)"""
@@ -582,6 +598,16 @@ def main():
             f.write(f"{''.join(taxa)} {tr.leafname[tr.root]} {colstr(cols, taxa)} {math.log(chain(tr, cols)):.15f}\n")
     write_json(os.path.join(here, "toy4.json"), NAMES4, NEWICK4, brlen4, words4)
 
+    # the five-taxon case
+    _, brlen5 = tip_rooted(ADJ5, NAMES5, NAMES5, LAMBDA, MU, NSTATES)
+    words5 = []
+    for cols in WORDS5:
+        taxa = [x for x in NAMES5 if any(x in c for c in cols)]
+        tr, _ = tip_rooted(ADJ5, taxa, NAMES5, LAMBDA, MU, NSTATES)
+        assert chain(tr, cols) > 0.0, "choose test words with a probability greater than zero"
+        words5.append((taxa, cols))
+    write_json(os.path.join(here, "toy5.json"), NAMES5, NEWICK5, brlen5, words5)
+
     # reference values for the branch factors
     with open(os.path.join(here, "branch_factors_reference.txt"), "w") as f:
         f.write("# Written by tkf91_reference.py. Do not edit.\n")
@@ -594,7 +620,7 @@ def main():
                     vals = branch_factors(lam, mu, t)
                     f.write(f"{lam!r} {mu!r} {t!r} " + " ".join(f"{v:.20e}" for v in vals) + "\n")
     print()
-    print("wrote toy3.json, toy3_reference.txt, toy4.json, toy4_reference.txt and branch_factors_reference.txt")
+    print("wrote toy3.json, toy3_reference.txt, toy4.json, toy4_reference.txt, toy5.json and branch_factors_reference.txt")
     print("ALL CHECKS PASSED" if ok else "SOME CHECKS FAILED")
     return 0 if ok else 1
 

@@ -17,6 +17,7 @@
 #include "UpdateIndelRates.hpp"
 #include "UpdateManager.hpp"
 #include "UpdateTopology.hpp"
+#include "UserSettings.hpp"
 
 
 
@@ -65,10 +66,14 @@ UpdateManager::UpdateManager(Model* m, RandomVariable* r) : model(m), rng(r) {
             updates.push_back(updater1);
             otherUpdates.push_back(updater1);
             
-            // tree topology updater
-//            UpdateTopology* updater2 = new UpdateTopology(model, rng, p, alignmentUpdates);
-//            updates.push_back(updater2);
-//            otherUpdates.push_back(updater2);
+            // tree topology updater: used when the user asks for the topology to
+            // be estimated. A tree of three or fewer taxa has one topology only.
+            if (UserSettings::userSettings().getEstimateTopology() == true && p->getNumTaxa() > 3)
+                {
+                UpdateTopology* updater2 = new UpdateTopology(model, rng, p);
+                updates.push_back(updater2);
+                otherUpdates.push_back(updater2);
+                }
             }
         }
     

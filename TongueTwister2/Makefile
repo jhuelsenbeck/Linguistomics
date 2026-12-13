@@ -270,6 +270,7 @@ test: $(TEST_TARGET)
 	./$(TEST_TARGET) branchfactors Tests/branch_factors_reference.txt
 	./$(TEST_TARGET) likelihood  $(TEST_DATA)
 	./$(TEST_TARGET) subtrees    $(TEST_DATA4)
+	./$(TEST_TARGET) topology    Tests/toy5.json
 	./$(TEST_TARGET) alignment   $(TEST_DATA)
 	./$(TEST_TARGET) branchprior $(TEST_DATA)
 	./$(TEST_TARGET) indelrates  $(TEST_DATA)

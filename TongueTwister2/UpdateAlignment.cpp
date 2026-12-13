@@ -872,12 +872,3 @@ double UpdateAlignment::updateFromPrior(void) {
     setDependants();
     return propose();
 }
-
-/* Realign the entire alignment by using an extension probability of 1.0, which
-   forces len = numSegments and pos = 0 so every column is realigned.
-   Does NOT call setDependants() because the caller (UpdateTopology)
-   manages dependencies when updating multiple parameters jointly. */
-double UpdateAlignment::realignFull(void) {
-    
-    return propose(1.0);
-}

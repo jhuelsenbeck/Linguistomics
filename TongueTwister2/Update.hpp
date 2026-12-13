@@ -39,9 +39,9 @@ class Update {
         bool                            getSingleBranchChanged(void) { return singleBranchChanged; }
         double                          getChangedBranchLength(void) { return changedBranchLength; }
         
-                                        /* For updates that modify multiple parameters (e.g., UpdateTopology
-                                           modifies the tree AND all alignments). These additional parameters
-                                           need to be kept/restored along with the primary updatedParameter. */
+                                        /* For updates that modify more than one parameter. These additional
+                                           parameters are kept/restored along with the primary updatedParameter.
+                                           No update does so at present: the topology move changes the tree only. */
         virtual std::vector<Parameter*> getAdditionalModifiedParameters(void) { return {}; }
         
         virtual std::string             getUpdateName(void) = 0;

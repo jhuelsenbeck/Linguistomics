@@ -40,6 +40,7 @@ class UserSettings {
         void                    readCommandLineArguments(int argc, char* argv[]);
         bool                    getUseOnlyCompleteWords(void) { return useOnlyCompleteWords; }
         bool                    getUseClockConstraint(void) { return useClockConstraint; }
+        bool                    getEstimateTopology(void) { return estimateTopology; }
     
     private:
                                 UserSettings(void);
@@ -64,6 +65,7 @@ class UserSettings {
         int                     numChains;
         double                  temperature;
         bool                    useClockConstraint;
+        bool                    estimateTopology;
         int                     firstBurnLength;
         int                     tuneLength;
         int                     burnLength;

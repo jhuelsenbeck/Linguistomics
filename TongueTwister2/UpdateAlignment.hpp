@@ -53,16 +53,6 @@ class UpdateAlignment : public Update {
         double                          update(void);
         double                          update(double power);
         double                          updateFromPrior(void);
-        
-                                        /* Realign the entire alignment (extension probability 1.0).
-                                           Intended for use by UpdateTopology to jointly update
-                                           the tree topology and all alignments together.
-                                           Returns the log proposal ratio for the alignment changes.
-                                           Does NOT call setDependants() -- the caller manages that. */
-        double                          realignFull(void);
-        
-                                        // accessor for the alignment parameter (needed by UpdateTopology)
-        ParameterAlignment*             getAlignmentParameter(void) { return myParm; }
     
     private:
     

@@ -8,6 +8,7 @@
 
    usage: tt2tests <test> toy3.json toy3_reference.txt
           tt2tests subtrees toy4.json toy4_reference.txt
+          tt2tests topology toy5.json
           tt2tests branchfactors branch_factors_reference.txt
 
    where <test> is one of
@@ -32,6 +33,28 @@
    with those of the full tree (also after the branch lengths of the full
    tree are changed, kept and restored), and that the likelihood of the
    word on that tree is the reference value.
+
+   The test "topology" uses a five-taxon case, toy5.json, with four words,
+   three of which lack taxa. It runs the topology move (UpdateTopology) in
+   three ways:
+
+     - with the prior alone as the target. The 15 topologies must be
+       equally frequent, and the branch lengths must have the mean and the
+       variance of their prior.
+     - the move that is used in place of a draw from the prior
+       (updateFromPrior), which must also visit the 15 topologies equally
+       often and must leave every branch length as it is.
+     - with the data, together with the branch-length move and with the
+       alignments held fixed. The posterior probabilities of the topologies
+       and the posterior mean of the tree length must agree with values
+       found by importance sampling from the prior.
+
+   During these runs it checks that the trees of the words still agree
+   with the full tree, and that the likelihood the chain carries along is
+   the likelihood computed from nothing. The two likelihoods can differ
+   by about 1e-7: a substitution matrix is stored under its branch length
+   cut off at nine decimal places, so a matrix that was computed for a
+   length that differs in the tenth place can be used again.
 
    The test "branchfactors" does not use the toy case. It compares B, E, H
    and N of TKF91BranchFactors.hpp with values computed with 300 digits,
@@ -66,6 +89,8 @@
 #include "UpdateAlignment.hpp"
 #include "UpdateBranchLength.hpp"
 #include "UpdateIndelRates.hpp"
+#include "UpdateManager.hpp"
+#include "UpdateTopology.hpp"
 #include "UserSettings.hpp"
 
 /* The names of the leaves below a node, sorted and separated by commas.
@@ -599,6 +624,321 @@ static bool testSubtrees(Model& model, RandomVariable& rng, const std::string& r
     return passed;
 }
 
+struct RunningMoments {
+
+    double  n = 0.0, sum = 0.0, sumSq = 0.0;
+
+    void add(double x) {
+        n += 1.0;
+        sum += x;
+        sumSq += x * x;
+    }
+
+    double mean(void)     { return sum / n; }
+    double variance(void) { return sumSq / n - mean() * mean(); }
+};
+
+/* The topology of a tree as text. The tree is rooted at its first taxon and
+   the descendants of every node are in the standard order, so two trees
+   have the same text exactly when they have the same topology. */
+static std::string topologyString(Node* p) {
+
+    if (p->numDescendants() == 0)
+        return p->getName();
+    if (p->numDescendants() == 1)
+        return std::string(p->getName()) + topologyString(p->getDescendant(0));
+    return "(" + topologyString(p->getDescendant(0)) + "," + topologyString(p->getDescendant(1)) + ")";
+}
+
+static double treeLength(Tree* t) {
+
+    double sum = 0.0;
+    for (Node* p : t->getPostOrder())
+        {
+        if (p != t->getRoot())
+            sum += p->getBranchLength();
+        }
+    return sum;
+}
+
+/* True if the full tree and the tree of every word are as they should be:
+   rooted at the first taxon, descendants in the standard order, and the
+   same distances between taxa on the tree of a word as on the full tree.
+   (The distances between its tips fix the topology and the branch lengths
+   of a tree, so the last check covers both.) */
+static bool treesAreConsistent(ParameterTree* treeParm, std::vector<ParameterAlignment*>& alns) {
+
+    Tree* fullTree = treeParm->getTree();
+    Node* fullRoot = fullTree->getRoot();
+    bool ordered = true;
+    smallestLeafIndex(fullRoot, ordered);
+    if (fullRoot->getIsLeaf() == false || fullRoot->getIndex() != 0 || fullRoot->numDescendants() != 1 ||
+        fullTree->isBinary() == false || ordered == false ||
+        fullTree->getPostOrder().size() != 2 * fullTree->getNumTaxa() - 2)
+        return false;
+    const std::vector<std::string>& taxa = treeParm->getCanonicalTaxonList();
+    for (ParameterAlignment* a : alns)
+        {
+        unsigned mask = a->getTaxonMask();
+        Tree* t = treeParm->getTree(mask);
+        Node* root = t->getRoot();
+        size_t first = 0;
+        while (first < taxa.size() && ((mask >> first) & 1) == 0)
+            first++;
+        ordered = true;
+        smallestLeafIndex(root, ordered);
+        if (root->getIsLeaf() == false || root->getIndex() != 0 || first >= taxa.size() || taxa[first] != root->getName() ||
+            t->isBinary() == false || ordered == false || t->getPostOrder().size() != 2 * t->getNumTaxa() - 2)
+            return false;
+        }
+    return largestDistanceDifference(treeParm, alns) < 1.0e-9;
+}
+
+/* Half the sum of |frequency - probability| over the topologies. */
+static double topologyDistance(std::map<std::string,double>& f, std::map<std::string,double>& p) {
+
+    double d = 0.0;
+    for (auto& [key, val] : f)
+        {
+        std::map<std::string,double>::iterator it = p.find(key);
+        d += std::fabs(val - ((it == p.end()) ? 0.0 : it->second));
+        }
+    for (auto& [key, val] : p)
+        {
+        if (f.find(key) == f.end())
+            d += val;
+        }
+    return 0.5 * d;
+}
+
+/* Test "topology": see the comment at the top of the file. */
+static bool testTopology(Model& model, RandomVariable& rng) {
+
+    ParameterTree* treeParm = model.findParameter<ParameterTree>();
+    Tree* t = treeParm->getTree();
+    std::vector<ParameterAlignment*> alns = alignmentParameters(model);
+    UpdateTopology topologyMove(&model, &rng, treeParm);
+    UpdateBranchLength branchMove(&model, &rng, treeParm);
+    UpdateManager manager(&model, &rng);
+    bool passed = true;
+
+    // the number of topologies of an unrooted tree of n taxa is 3 x 5 x ... x (2n-5)
+    size_t numTopologies = 1;
+    for (size_t i=3; i<=t->getNumTaxa(); i++)
+        numTopologies *= 2 * i - 5;
+    std::map<std::string,double> uniform;
+
+    // the prior of a branch length: exponential with rate lambda, cut off at the maximum
+    const double lambda = treeParm->getBrlenLambda();
+    const double maxV = treeParm->getMaximumBrlen();
+    const double cut = std::exp(-lambda * maxV);
+    const double exactMean = 1.0 / lambda - maxV * cut / (1.0 - cut);
+    const double exactSecond = 2.0 / (lambda * lambda) - cut * (maxV * maxV + 2.0 * maxV / lambda) / (1.0 - cut);
+    const double exactVar = exactSecond - exactMean * exactMean;
+    const size_t numBranches = t->getPostOrder().size() - 1;
+    const double exactLength = numBranches * exactMean;
+    const double exactLengthVar = numBranches * exactVar;
+
+    // 1. the prior alone as the target
+    {
+    const long numIterations = 3000000;
+    std::map<std::string,double> freq;
+    RunningMoments length;
+    double curLnP = model.lnPrior();
+    long numAccepted = 0, numInconsistent = 0;
+    for (long n=0; n<numIterations; n++)
+        {
+        double lnProposalRatio = topologyMove.update();
+        double newLnP = model.lnPrior();
+        if (std::log(rng.uniformRv()) < (newLnP - curLnP) + lnProposalRatio)
+            {
+            treeParm->keep();
+            curLnP = newLnP;
+            numAccepted++;
+            }
+        else
+            treeParm->restore();
+        freq[topologyString(t->getRoot())] += 1.0 / numIterations;
+        length.add(treeLength(t));
+        if (n % 10000 == 0 && treesAreConsistent(treeParm, alns) == false)
+            numInconsistent++;
+        }
+    for (auto& [key, val] : freq)
+        uniform[key] = 1.0 / numTopologies;
+    double distance = topologyDistance(freq, uniform);
+    std::cout << "   The prior alone as the target, " << numIterations << " iterations" << std::endl;
+    std::cout << "      acceptance rate: " << static_cast<double>(numAccepted) / numIterations << std::endl;
+    std::cout << "      topologies visited: " << freq.size() << " of " << numTopologies << std::endl;
+    std::cout << "      total variation distance to equal frequencies: " << distance << " (limit 0.01)" << std::endl;
+    std::cout << "      mean tree length: " << length.mean() << ", exact " << exactLength << " (limit 0.01)" << std::endl;
+    std::cout << "      variance of the tree length: " << length.variance() << ", exact " << exactLengthVar << " (limit 0.005)" << std::endl;
+    std::cout << "      checks of the trees that failed: " << numInconsistent << std::endl;
+    if (freq.size() != numTopologies || !(distance < 0.01) || !(std::fabs(length.mean() - exactLength) < 0.01) ||
+        !(std::fabs(length.variance() - exactLengthVar) < 0.005) || numInconsistent > 0)
+        passed = false;
+    }
+
+    // 2. the move used in place of a draw from the prior
+    {
+    const long numIterations = 300000;
+    std::map<std::string,double> freq;
+    std::vector<double> before, after;
+    for (Node* p : t->getPostOrder())
+        if (p != t->getRoot())
+            before.push_back(p->getBranchLength());
+    std::sort(before.begin(), before.end());
+    double curLnP = model.lnPrior(), maxPriorChange = 0.0;
+    long numInconsistent = 0;
+    for (long n=0; n<numIterations; n++)
+        {
+        double lnProposalRatio = topologyMove.updateFromPrior();
+        double newLnP = model.lnPrior();
+        maxPriorChange = std::max(maxPriorChange, std::fabs((newLnP - curLnP) + lnProposalRatio));
+        treeParm->keep();
+        curLnP = newLnP;
+        freq[topologyString(t->getRoot())] += 1.0 / numIterations;
+        if (n % 10000 == 0 && treesAreConsistent(treeParm, alns) == false)
+            numInconsistent++;
+        }
+    for (Node* p : t->getPostOrder())
+        if (p != t->getRoot())
+            after.push_back(p->getBranchLength());
+    std::sort(after.begin(), after.end());
+    double maxLengthChange = 0.0;
+    for (size_t i=0; i<before.size() && i<after.size(); i++)
+        maxLengthChange = std::max(maxLengthChange, std::fabs(before[i] - after[i]));
+    double distance = topologyDistance(freq, uniform);
+    std::cout << "   The move used in place of a draw from the prior, " << numIterations << " iterations" << std::endl;
+    std::cout << "      topologies visited: " << freq.size() << " of " << numTopologies << std::endl;
+    std::cout << "      total variation distance to equal frequencies: " << distance << " (limit 0.01)" << std::endl;
+    std::cout << "      largest |log prior ratio + log proposal ratio|: " << maxPriorChange << " (limit 1e-9)" << std::endl;
+    std::cout << "      largest change of a branch length: " << maxLengthChange << " (limit 1e-12)" << std::endl;
+    std::cout << "      checks of the trees that failed: " << numInconsistent << std::endl;
+    if (freq.size() != numTopologies || !(distance < 0.01) || !(maxPriorChange < 1.0e-9) ||
+        !(maxLengthChange < 1.0e-12) || before.size() != after.size() || numInconsistent > 0)
+        passed = false;
+    }
+
+    // The likelihood of the present state, computed from nothing.
+    auto freshLnLikelihood = [&]() {
+        model.getTiProbs()->updateAllBranches();
+        model.getTiProbs()->keep();
+        model.markAllCognatesDirty();
+        double lnL = model.lnLikelihood();
+        model.keepLikelihoodCache();
+        return lnL;
+    };
+
+    // 3a. importance sampling: states from the prior, weighted by their likelihood
+    std::map<std::string,double> reference;
+    double referenceLength = 0.0;
+    {
+    const long numIterations = 1000000;
+    const long every = 5;
+    std::vector<std::string> topologies;
+    std::vector<double> lnLs, lengths;
+    double curLnP = model.lnPrior();
+    for (long n=0; n<numIterations; n++)
+        {
+        double lnProposalRatio = (n % 2 == 0) ? topologyMove.update() : branchMove.update();
+        double newLnP = model.lnPrior();
+        if (std::log(rng.uniformRv()) < (newLnP - curLnP) + lnProposalRatio)
+            {
+            treeParm->keep();
+            curLnP = newLnP;
+            }
+        else
+            treeParm->restore();
+        if (n % every == 0)
+            {
+            topologies.push_back(topologyString(t->getRoot()));
+            lengths.push_back(treeLength(t));
+            lnLs.push_back(freshLnLikelihood());
+            }
+        }
+    double maxLnL = *std::max_element(lnLs.begin(), lnLs.end());
+    double sumW = 0.0, sumW2 = 0.0;
+    for (size_t i=0; i<lnLs.size(); i++)
+        {
+        double w = std::exp(lnLs[i] - maxLnL);
+        sumW += w;
+        sumW2 += w * w;
+        reference[topologies[i]] += w;
+        referenceLength += w * lengths[i];
+        }
+    for (auto& [key, val] : reference)
+        val /= sumW;
+    referenceLength /= sumW;
+    std::cout << "   Importance sampling from the prior: " << lnLs.size() << " states, effective number " << (sumW * sumW / sumW2) << std::endl;
+    }
+
+    // 3b. the topology move and the branch-length move with the data
+    {
+    const long numIterations = 1000000;
+    std::map<std::string,double> freq;
+    double meanLength = 0.0;
+    double curLnL = freshLnLikelihood();
+    double curLnP = model.lnPrior();
+    long numProposed[2] = { 0, 0 }, numAccepted[2] = { 0, 0 }, numTopologyChanges = 0, numInconsistent = 0;
+    double maxLnLDifference = 0.0;
+    std::string curTopology = topologyString(t->getRoot());
+    for (long n=0; n<numIterations; n++)
+        {
+        int which = (rng.uniformRv() < 0.5) ? 0 : 1;
+        Update* update = (which == 0) ? static_cast<Update*>(&topologyMove) : static_cast<Update*>(&branchMove);
+        double lnProposalRatio = update->update();
+        manager.updateDependants(update);
+        double newLnL = model.lnLikelihood();
+        double newLnP = model.lnPrior();
+        numProposed[which]++;
+        if (std::log(rng.uniformRv()) < (newLnL - curLnL) + (newLnP - curLnP) + lnProposalRatio)
+            {
+            curLnL = newLnL;
+            curLnP = newLnP;
+            manager.accept(update);
+            numAccepted[which]++;
+            std::string newTopology = topologyString(t->getRoot());
+            if (newTopology != curTopology)
+                numTopologyChanges++;
+            curTopology = newTopology;
+            }
+        else
+            manager.reject(update);
+        freq[curTopology] += 1.0 / numIterations;
+        meanLength += treeLength(t) / numIterations;
+        if (n % 10000 == 0)
+            {
+            if (treesAreConsistent(treeParm, alns) == false)
+                numInconsistent++;
+            maxLnLDifference = std::max(maxLnLDifference, std::fabs(freshLnLikelihood() - curLnL));
+            }
+        }
+    double distance = topologyDistance(freq, reference);
+    std::string best;
+    double bestP = 0.0;
+    for (auto& [key, val] : reference)
+        if (val > bestP)
+            {
+            bestP = val;
+            best = key;
+            }
+    std::cout << "   The topology move and the branch-length move with the data, " << numIterations << " iterations" << std::endl;
+    std::cout << "      acceptance rate of the topology move: " << static_cast<double>(numAccepted[0]) / numProposed[0] << std::endl;
+    std::cout << "      acceptance rate of the branch-length move: " << static_cast<double>(numAccepted[1]) / numProposed[1] << std::endl;
+    std::cout << "      changes of topology: " << numTopologyChanges << std::endl;
+    std::cout << "      most probable topology: " << best << ", probability " << bestP << " by importance sampling, " << freq[best] << " in the chain" << std::endl;
+    std::cout << "      total variation distance between the two sets of topology probabilities: " << distance << " (limit 0.02)" << std::endl;
+    std::cout << "      posterior mean of the tree length: " << meanLength << ", by importance sampling " << referenceLength << " (limit 0.01)" << std::endl;
+    std::cout << "      largest difference between the likelihood carried along and computed from nothing: " << maxLnLDifference << " (limit 1e-6)" << std::endl;
+    std::cout << "      checks of the trees that failed: " << numInconsistent << std::endl;
+    if (!(distance < 0.02) || !(std::fabs(meanLength - referenceLength) < 0.01) || !(maxLnLDifference < 1.0e-6) ||
+        numInconsistent > 0 || numTopologyChanges == 0)
+        passed = false;
+    }
+
+    return passed;
+}
+
 /* Test "branchfactors": each line of the reference file has lambda, mu
    and the branch length, then B, E, H and N to 21 digits. */
 static bool testBranchFactors(const std::string& fileName) {
@@ -644,10 +984,11 @@ int main(int argc, char* argv[]) {
     if (argc == 3 && std::string(argv[1]) == "branchfactors")
         return report("branch factors B, E, H and N", testBranchFactors(argv[2])) ? 0 : 1;
 
-    if (argc != 4)
+    if (argc != 4 && !(argc == 3 && std::string(argv[1]) == "topology"))
         {
         std::cout << "usage: tt2tests <likelihood|alignment|branchprior|indelrates> toy3.json toy3_reference.txt" << std::endl;
         std::cout << "       tt2tests subtrees toy4.json toy4_reference.txt" << std::endl;
+        std::cout << "       tt2tests topology toy5.json" << std::endl;
         std::cout << "       tt2tests branchfactors branch_factors_reference.txt" << std::endl;
         return 1;
         }
@@ -657,9 +998,9 @@ int main(int argc, char* argv[]) {
     JsonData& jd = JsonData::jsonInstance();
     jd.readJsonFile(argv[2]);
     std::map<std::string,double> ref;
-    if (test != "subtrees")
+    if (test != "subtrees" && test != "topology")
         ref = readReference(argv[3]);
-    if (test != "subtrees" && ref.empty() == true)
+    if (test != "subtrees" && test != "topology" && ref.empty() == true)
         {
         std::cout << "Could not read reference values from \"" << argv[3] << "\"" << std::endl;
         return 1;
@@ -684,6 +1025,8 @@ int main(int argc, char* argv[]) {
         passed = report("indel-rate moves", testIndelRates(model, rng));
     else if (test == "subtrees")
         passed = report("trees of words that lack taxa", testSubtrees(model, rng, argv[3]));
+    else if (test == "topology")
+        passed = report("topology move", testTopology(model, rng));
     else
         std::cout << "Unknown test \"" << test << "\"" << std::endl;
 

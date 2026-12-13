@@ -5,19 +5,27 @@
 #include "Update.hpp"
 class Model;
 class Node;
-class ParameterAlignment;
 class ParameterTree;
-class TransitionProbabilities;
 class Tree;
-class UpdateAlignment;
 
 
 
+/* The LOCAL move of Larget and Simon (1999) for a tree without a clock. It
+   changes the lengths of three branches that form a path, and it can change
+   the topology by a nearest-neighbor interchange.
+
+   The alignments are not changed. A state of the chain is the tree with
+   its branch lengths and a column-ordered alignment for every word, and
+   this move changes the tree only. The likelihood of every word is then
+   computed again on the new tree.
+
+   The tree is rooted at a tip (see Tree.hpp). The move treats the tree as
+   unrooted: the root tip is a tip like the others, and it stays the root. */
 class UpdateTopology : public Update {
 
     public:
                                             UpdateTopology(void) = delete;
-                                            UpdateTopology(Model* m, RandomVariable* r, ParameterTree* p, const std::vector<UpdateAlignment*>& alnVec);
+                                            UpdateTopology(Model* m, RandomVariable* r, ParameterTree* p);
         double                              getTuningParameter(void) override { return updateInfo[0].tuningParameter; }
         size_t                              getUpdateIdx(void) override { return 0; }
         uint64_t                            getUpdateId(void) override { return updateInfo[0].updateHash; }
@@ -28,17 +36,13 @@ class UpdateTopology : public Update {
         double                              update(void) override;
         double                              update(double power) override;
         double                              updateFromPrior(void);
-        
-                                            // alignments are also modified during topology updates
-        std::vector<Parameter*>             getAdditionalModifiedParameters(void) override;
     
     private:
-        void                                applyNni(Node* u, Node* v, Node* a, Node* c);
+        void                                interchange(Node* u, Node* v, Node* fromU, Node* fromV);
         Node*                               randomlyChooseInternalBranch(Tree* t);
+        Node*                               sibling(Node* p);
 
         ParameterTree*                      myParm;
-        std::vector<UpdateAlignment*>       myAlignmentUpdates;
-        TransitionProbabilities*            tiProbs;
         double                              maxBrlen;
 };
 
