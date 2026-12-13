@@ -11,6 +11,8 @@
           tt2tests gammashape toy3.json toy3_gamma_reference.txt
           tt2tests topology toy5.json
           tt2tests branchfactors branch_factors_reference.txt
+          tt2tests tiprobs tiprobs_reference.txt
+          tt2tests generalmodel toy4.json
 
    where <test> is one of
 
@@ -79,6 +81,29 @@
    for a grid of rates and branch lengths that includes very short branches
    and insertion rates very close to the deletion rate.
 
+   The test "tiprobs" is about the transition probabilities of the gtr and
+   custom models, which come from the eigen system of the rate matrix (see
+   RateMatrix.hpp). It needs no model. It checks
+
+     - the probabilities of two rate matrices, for branch lengths from
+       1e-9 to 50, against values computed with 80 digits by
+       tkf91_reference.py: the error of every entry, and the relative
+       error of every entry between states with a positive
+       exchangeability;
+     - the eigen decomposition from LAPACK against the Jacobi method that
+       is used where there is no LAPACK, for 84 states;
+     - for 84 states: the Pade method, the closed form when all
+       exchangeabilities are equal, P(s) P(t) = P(s + t), detailed
+       balance, and the row sums;
+     - that the eigen system is marked as not usable when the frequencies
+       are very unequal or when it is switched off, and that it is
+       restored with the rate matrix.
+
+   The test "generalmodel" makes the model of toy4.json with the gtr
+   substitution model, and compares the likelihood of every word computed
+   with the eigen system and with the Pade method, for ten draws of the
+   frequencies and exchangeabilities.
+
    The program returns 0 when the test passes and 1 when it fails.
    Run all of them with "make test". */
 
@@ -92,15 +117,22 @@
 #include <string>
 #include <vector>
 #include "Alignment.hpp"
+#if defined(__APPLE__)
+#include "CtmcAccelerated.hpp"
+#endif
 #include "JsonData.hpp"
 #include "LikelihoodCalculator.hpp"
+#include "MathCache.hpp"
 #include "Model.hpp"
 #include "Node.hpp"
 #include "ParameterAlignment.hpp"
+#include "ParameterExchangeabilities.hpp"
+#include "ParameterFrequencies.hpp"
 #include "ParameterGammaShape.hpp"
 #include "ParameterIndelRates.hpp"
 #include "ParameterTree.hpp"
 #include "RandomVariable.hpp"
+#include "RateMatrix.hpp"
 #include "TKF91BranchFactors.hpp"
 #include "Threads.hpp"
 #include "TransitionProbabilities.hpp"
@@ -1194,6 +1226,417 @@ static bool testGammaShape(Model& model, RandomVariable& rng) {
     return passed;
 }
 
+/* A time-reversible rate matrix that is filled from numbers the test
+   gives: q_ij = r_ij pi_j, scaled to an average rate of one. */
+class RateMatrixForTest : public RateMatrix {
+
+    public:
+                            RateMatrixForTest(size_t ns) : RateMatrix(ns), rates(ns * ns, 1.0), freqs(ns, 1.0 / ns) { }
+        RateMatrixHelper*   getHelper(void) { return nullptr; }
+        void                updateRateMatrix(void)
+            {
+            flipActiveValues();
+            DoubleMatrix& q = *Q[activeMatrix];
+            const size_t n = numStates;
+            double average = 0.0;
+            for (size_t i=0; i<n; i++)
+                {
+                double rowSum = 0.0;
+                for (size_t j=0; j<n; j++)
+                    {
+                    if (i == j)
+                        continue;
+                    q(i,j) = rates[std::min(i,j) * n + std::max(i,j)] * freqs[j];
+                    rowSum += q(i,j);
+                    }
+                q(i,i) = -rowSum;
+                average += freqs[i] * rowSum;
+                }
+            for (size_t i=0; i<n*n; i++)
+                q.begin()[i] /= average;
+            updateEigenSystem(freqs.data());
+            }
+        std::vector<double> rates;      // r_ij for i < j at rates[i*n + j]
+        std::vector<double> freqs;
+};
+
+/* The transition probabilities of a rate matrix by the Pade method, as the
+   program computes them when the eigen system is not used. p is left
+   empty where that method is not available. */
+static void padeProbabilities(RateMatrix& rm, double t, std::vector<double>& p) {
+
+    p.clear();
+#   if defined(__APPLE__)
+    const size_t n = rm.getNumStates();
+    CtmcAccelerated ctmc(n, &rm);
+    MathCache* cache = ctmc.allocateMathCache();
+    DoubleMatrix out(n, n);
+    const bool wasOn = RateMatrix::getUseEigenSystem();
+    RateMatrix::setUseEigenSystem(false);
+    ctmc.computeTransitionProbs(t, &out, cache);
+    RateMatrix::setUseEigenSystem(wasOn);
+    delete cache;
+    p.assign(out.begin(), out.begin() + n * n);
+#   endif
+}
+
+/* Test "tiprobs": see the comment at the top of the file. */
+static bool testTransitionProbabilities(const std::string& fileName) {
+
+    bool passed = true;
+    std::vector<double> work;
+    RateMatrix::setUseEigenSystem(true);
+
+    // 1. against the values computed with 80 digits
+    {
+    std::ifstream ifs(fileName);
+    std::string line;
+    std::map<int,RateMatrixForTest*> matrices;
+    std::map<int,double> maxRel, maxRelNoRate, maxAbs, maxRelPade, maxAbsPade;
+    std::map<int,size_t> numRows;
+    double lastT = -1.0;
+    int lastMatrix = -1;
+    std::vector<double> p, pPade;
+    while (std::getline(ifs, line))
+        {
+        if (line.empty() || line[0] == '#')
+            continue;
+        std::istringstream is(line);
+        std::string word;
+        int m = 0;
+        is >> word >> m;
+        if (word == "matrix")
+            {
+            size_t n = 0;
+            is >> n;
+            matrices[m] = new RateMatrixForTest(n);
+            }
+        else if (word == "freqs")
+            {
+            RateMatrixForTest* rm = matrices[m];
+            for (size_t i=0; i<rm->getNumStates(); i++)
+                is >> rm->freqs[i];
+            }
+        else if (word == "rates")
+            {
+            RateMatrixForTest* rm = matrices[m];
+            const size_t n = rm->getNumStates();
+            for (size_t i=0; i<n; i++)
+                for (size_t j=i+1; j<n; j++)
+                    is >> rm->rates[i * n + j];
+            rm->updateRateMatrix();
+            if (rm->eigenSystemIsUsable() == false)
+                {
+                std::cout << "   the eigen system of matrix " << m << " is not usable" << std::endl;
+                passed = false;
+                }
+            }
+        else if (word == "P")
+            {
+            RateMatrixForTest* rm = matrices[m];
+            const size_t n = rm->getNumStates();
+            double t = 0.0;
+            size_t row = 0;
+            is >> t >> row;
+            if (t != lastT || m != lastMatrix)
+                {
+                p.assign(n * n, 0.0);
+                if (rm->computeTransitionProbabilities(t, p.data(), work) == false)
+                    {
+                    std::cout << "   matrix " << m << ", t = " << t << ": no result from the eigen system" << std::endl;
+                    passed = false;
+                    }
+                padeProbabilities(*rm, t, pPade);
+                lastT = t;
+                lastMatrix = m;
+                }
+            for (size_t j=0; j<n; j++)
+                {
+                double x = 0.0;
+                is >> x;
+                maxAbs[m] = std::max(maxAbs[m], std::fabs(p[row * n + j] - x));
+                // a pair of states with an exchangeability of zero is counted apart
+                if (row == j || rm->rates[std::min(row,j) * n + std::max(row,j)] > 0.0)
+                    maxRel[m] = std::max(maxRel[m], std::fabs(p[row * n + j] - x) / x);
+                else
+                    maxRelNoRate[m] = std::max(maxRelNoRate[m], std::fabs(p[row * n + j] - x) / x);
+                if (pPade.empty() == false)
+                    {
+                    maxAbsPade[m] = std::max(maxAbsPade[m], std::fabs(pPade[row * n + j] - x));
+                    maxRelPade[m] = std::max(maxRelPade[m], std::fabs(pPade[row * n + j] - x) / x);
+                    }
+                }
+            numRows[m]++;
+            }
+        }
+    std::cout << "   Against values computed with 80 digits (branch lengths from 1e-9 to 50)" << std::endl;
+    if (matrices.size() != 2)
+        passed = false;
+    for (auto& [m, rm] : matrices)
+        {
+        const size_t n = rm->getNumStates();
+        double smallest = 1.0, largest = 0.0;
+        for (double f : rm->freqs)
+            {
+            smallest = std::min(smallest, f);
+            largest = std::max(largest, f);
+            }
+        std::cout << "      matrix " << m << ": " << n << " states, largest frequency over smallest " << largest / smallest << ", " << numRows[m] << " rows" << std::endl;
+        std::cout << "         eigen system: largest error " << maxAbs[m] << " (limit 1e-12), largest relative error " << maxRel[m] << " (limit 1e-8)" << std::endl;
+        if (maxRelNoRate.count(m) > 0)
+            std::cout << "         eigen system, pairs of states with an exchangeability of zero: largest relative error " << maxRelNoRate[m] << " (not limited; see RateMatrix.hpp)" << std::endl;
+        if (maxAbsPade.count(m) > 0)
+            std::cout << "         Pade method:  largest error " << maxAbsPade[m] << ", largest relative error " << maxRelPade[m] << " (for comparison)" << std::endl;
+        if (numRows[m] != 8 * n || !(maxAbs[m] < 1.0e-12) || !(maxRel[m] < 1.0e-8))
+            passed = false;
+        delete rm;
+        }
+    }
+
+    // a rate matrix with 84 states
+    const size_t n = 84;
+    RandomVariable rng(84);
+    RateMatrixForTest big(n);
+    auto drawMatrix = [&](RateMatrixForTest& rm, bool equalRates) {
+        const size_t ns = rm.getNumStates();
+        double sum = 0.0;
+        for (size_t i=0; i<ns; i++)
+            {
+            rm.freqs[i] = -std::log(rng.uniformRv()) + 0.01;
+            sum += rm.freqs[i];
+            }
+        for (size_t i=0; i<ns; i++)
+            rm.freqs[i] /= sum;
+        for (size_t i=0; i<ns; i++)
+            for (size_t j=i+1; j<ns; j++)
+                rm.rates[i * ns + j] = (equalRates == true) ? 1.0 : -std::log(rng.uniformRv());
+        rm.updateRateMatrix();
+    };
+    drawMatrix(big, false);
+    const double times[6] = { 1.0e-6, 0.001, 0.03, 0.2, 1.0, 8.0 };
+
+    // 2. LAPACK against the Jacobi method
+    {
+    std::vector<double> s(n * n), values, vectors;
+    const double* q = big.getQ().begin();
+    for (size_t i=0; i<n; i++)
+        for (size_t j=0; j<n; j++)
+            s[i * n + j] = 0.5 * (std::sqrt(big.freqs[i]) * q[i * n + j] / std::sqrt(big.freqs[j]) + std::sqrt(big.freqs[j]) * q[j * n + i] / std::sqrt(big.freqs[i]));
+    RateMatrix::symmetricEigenJacobi(n, s, values, vectors);
+    std::vector<double> a = values, b = big.getEigenSystem().values;
+    std::sort(a.begin(), a.end());
+    std::sort(b.begin(), b.end());
+    double maxValueDiff = 0.0, maxOrtho = 0.0, maxPDiff = 0.0;
+    for (size_t k=0; k<n; k++)
+        maxValueDiff = std::max(maxValueDiff, std::fabs(a[k] - b[k]));
+    for (size_t k=0; k<n; k++)
+        for (size_t l=0; l<n; l++)
+            {
+            double dot = 0.0;
+            for (size_t i=0; i<n; i++)
+                dot += vectors[k * n + i] * vectors[l * n + i];
+            maxOrtho = std::max(maxOrtho, std::fabs(dot - ((k == l) ? 1.0 : 0.0)));
+            }
+    // P(t) from the Jacobi vectors, written out the plain way
+    std::vector<double> p(n * n);
+    for (double t : times)
+        {
+        big.computeTransitionProbabilities(t, p.data(), work);
+        for (size_t i=0; i<n; i++)
+            for (size_t j=0; j<n; j++)
+                {
+                double sum = 0.0;
+                for (size_t k=0; k<n; k++)
+                    sum += vectors[k * n + i] * std::exp(values[k] * t) * vectors[k * n + j];
+                sum *= std::sqrt(big.freqs[j] / big.freqs[i]);
+                maxPDiff = std::max(maxPDiff, std::fabs(sum - p[i * n + j]));
+                }
+        }
+    std::cout << "   84 states, the decomposition in use against the Jacobi method" << std::endl;
+    std::cout << "      largest difference between eigenvalues: " << maxValueDiff << " (limit 1e-11)" << std::endl;
+    std::cout << "      Jacobi vectors, largest departure from orthonormal: " << maxOrtho << " (limit 1e-12)" << std::endl;
+    std::cout << "      largest difference in P(t): " << maxPDiff << " (limit 1e-12)" << std::endl;
+    if (!(maxValueDiff < 1.0e-11) || !(maxOrtho < 1.0e-12) || !(maxPDiff < 1.0e-12))
+        passed = false;
+    }
+
+    // 3. Pade, P(s) P(t) = P(s + t), detailed balance, row sums, closed form
+    {
+    std::vector<double> p(n * n), p1(n * n), p2(n * n), pPade;
+    double maxPade = 0.0, maxRow = 0.0, maxBalance = 0.0, minEntry = 1.0;
+    for (double t : times)
+        {
+        if (big.computeTransitionProbabilities(t, p.data(), work) == false)
+            passed = false;
+        padeProbabilities(big, t, pPade);
+        for (size_t i=0; i<pPade.size(); i++)
+            maxPade = std::max(maxPade, std::fabs(pPade[i] - p[i]));
+        for (size_t i=0; i<n; i++)
+            {
+            double sum = 0.0;
+            for (size_t j=0; j<n; j++)
+                {
+                sum += p[i * n + j];
+                minEntry = std::min(minEntry, p[i * n + j]);
+                maxBalance = std::max(maxBalance, std::fabs(big.freqs[i] * p[i * n + j] - big.freqs[j] * p[j * n + i]));
+                }
+            maxRow = std::max(maxRow, std::fabs(sum - 1.0));
+            }
+        }
+    big.computeTransitionProbabilities(0.3, p.data(), work);
+    big.computeTransitionProbabilities(0.1, p1.data(), work);
+    big.computeTransitionProbabilities(0.2, p2.data(), work);
+    double maxProduct = 0.0;
+    for (size_t i=0; i<n; i++)
+        for (size_t j=0; j<n; j++)
+            {
+            double sum = 0.0;
+            for (size_t k=0; k<n; k++)
+                sum += p1[i * n + k] * p2[k * n + j];
+            maxProduct = std::max(maxProduct, std::fabs(sum - p[i * n + j]));
+            }
+    // all exchangeabilities equal: P(t) is known (Felsenstein 1981)
+    RateMatrixForTest f81(n);
+    drawMatrix(f81, true);
+    double sumSq = 0.0;
+    for (double f : f81.freqs)
+        sumSq += f * f;
+    double maxClosed = 0.0;
+    for (double t : times)
+        {
+        f81.computeTransitionProbabilities(t, p.data(), work);
+        const double e = std::exp(-t / (1.0 - sumSq));
+        for (size_t i=0; i<n; i++)
+            for (size_t j=0; j<n; j++)
+                {
+                const double x = ((i == j) ? e : 0.0) + (1.0 - e) * f81.freqs[j];
+                maxClosed = std::max(maxClosed, std::fabs(x - p[i * n + j]));
+                }
+        }
+    std::cout << "   84 states, six branch lengths from 1e-6 to 8" << std::endl;
+#   if defined(__APPLE__)
+    std::cout << "      largest difference from the Pade method: " << maxPade << " (limit 1e-12)" << std::endl;
+#   endif
+    std::cout << "      largest |row sum - 1|: " << maxRow << " (limit 1e-13), smallest entry: " << minEntry << " (must not be negative)" << std::endl;
+    std::cout << "      largest |pi_i p_ij - pi_j p_ji|: " << maxBalance << " (limit 1e-15)" << std::endl;
+    std::cout << "      largest difference between P(0.1) P(0.2) and P(0.3): " << maxProduct << " (limit 1e-13)" << std::endl;
+    std::cout << "      equal exchangeabilities, largest difference from the closed form: " << maxClosed << " (limit 1e-13)" << std::endl;
+    if (!(maxPade < 1.0e-12) || !(maxRow < 1.0e-13) || !(minEntry >= 0.0) || !(maxBalance < 1.0e-15) || !(maxProduct < 1.0e-13) || !(maxClosed < 1.0e-13))
+        passed = false;
+    }
+
+    // 4. when the eigen system must not be used, and restore
+    {
+    std::vector<double> before(n * n), after(n * n);
+    big.computeTransitionProbabilities(0.2, before.data(), work);
+    big.keep();
+    std::vector<double> keptFreqs = big.freqs;
+    // one frequency much smaller than the others
+    big.freqs[3] *= 1.0e-9;
+    big.updateRateMatrix();
+    const bool unusableForFrequencies = (big.eigenSystemIsUsable() == false) && (big.computeTransitionProbabilities(0.2, after.data(), work) == false);
+    big.restore();
+    big.freqs = keptFreqs;
+    const bool usableAgain = big.eigenSystemIsUsable();
+    big.computeTransitionProbabilities(0.2, after.data(), work);
+    const bool same = (before == after);
+    // switched off
+    RateMatrix::setUseEigenSystem(false);
+    const bool offNow = (big.eigenSystemIsUsable() == false);
+    big.updateRateMatrix();
+    const bool offAfterUpdate = (big.eigenSystemIsUsable() == false);
+    RateMatrix::setUseEigenSystem(true);
+    big.updateRateMatrix();
+    const bool onAgain = big.eigenSystemIsUsable();
+    std::cout << "   When the eigen system is not to be used" << std::endl;
+    std::cout << "      not usable with one frequency 1e-9 times smaller: " << (unusableForFrequencies ? "yes" : "NO") << std::endl;
+    std::cout << "      usable again after restore, with the same P(t): " << ((usableAgain && same) ? "yes" : "NO") << std::endl;
+    std::cout << "      not usable when switched off, usable when switched on again: " << ((offNow && offAfterUpdate && onAgain) ? "yes" : "NO") << std::endl;
+    if (!unusableForFrequencies || !usableAgain || !same || !offNow || !offAfterUpdate || !onAgain)
+        passed = false;
+    }
+
+    return passed;
+}
+
+/* Test "generalmodel": see the comment at the top of the file. */
+static bool testGeneralModel(Model& model, RandomVariable& rng) {
+
+    RateMatrix* rateMatrix = model.getRateMatrix();
+    ParameterFrequencies* freqsParm = model.findParameter<ParameterFrequencies>();
+    ParameterExchangeabilities* ratesParm = model.findParameter<ParameterExchangeabilities>();
+    if (rateMatrix == nullptr || freqsParm == nullptr || ratesParm == nullptr)
+        {
+        std::cout << "The model has no rate matrix" << std::endl;
+        return false;
+        }
+    TransitionProbabilities* tiProbs = model.getTiProbs();
+    std::vector<ParameterAlignment*> alns = alignmentParameters(model);
+
+    // the likelihood of every word, with the transition probabilities
+    // computed one way or the other
+    auto wordLikelihoods = [&](bool useEigenSystem, std::vector<double>& lnL) {
+        RateMatrix::setUseEigenSystem(useEigenSystem);
+        rateMatrix->updateRateMatrix();
+        rateMatrix->keep();
+        tiProbs->updateAllBranches();
+        tiProbs->keep();
+        model.markAllCognatesDirty();
+        model.lnLikelihood();
+        model.keepLikelihoodCache();
+        lnL.clear();
+        for (ParameterAlignment* a : alns)
+            lnL.push_back(model.getCalculators()[a->getCognateIndex()]->getResult());
+    };
+
+    bool passed = true;
+    double maxDiff = 0.0, maxChange = 0.0;
+    long numEigen = 0, numPade = 0;
+    std::vector<double> withEigen, withPade, previous;
+    const int numDraws = 10;
+    for (int rep=0; rep<numDraws; rep++)
+        {
+        // new frequencies and exchangeabilities
+        std::vector<double>& f = freqsParm->getFrequencies();
+        double sum = 0.0;
+        for (double& x : f)
+            {
+            x = -std::log(rng.uniformRv()) + 0.02;
+            sum += x;
+            }
+        for (double& x : f)
+            x /= sum;
+        for (double& x : ratesParm->getRates())
+            x = -std::log(rng.uniformRv()) + 0.02;
+
+        long e0 = RateMatrix::getNumFromEigenSystem(), p0 = RateMatrix::getNumNotFromEigenSystem();
+        wordLikelihoods(true, withEigen);
+        long e1 = RateMatrix::getNumFromEigenSystem(), p1 = RateMatrix::getNumNotFromEigenSystem();
+        wordLikelihoods(false, withPade);
+        long e2 = RateMatrix::getNumFromEigenSystem(), p2 = RateMatrix::getNumNotFromEigenSystem();
+        numEigen += e1 - e0;
+        numPade += p2 - p1;
+        // each way must have been used when asked for, and only then
+        if (e1 == e0 || p1 != p0 || e2 != e1 || p2 == p1)
+            passed = false;
+        for (size_t i=0; i<alns.size(); i++)
+            {
+            maxDiff = std::max(maxDiff, std::fabs(withEigen[i] - withPade[i]));
+            if (rep > 0)
+                maxChange = std::max(maxChange, std::fabs(withEigen[i] - previous[i]));
+            }
+        previous = withEigen;
+        }
+    RateMatrix::setUseEigenSystem(true);
+    std::cout << "   words: " << alns.size() << ", draws of the frequencies and exchangeabilities: " << numDraws << std::endl;
+    std::cout << "   matrices computed from the eigen system: " << numEigen << ", by the Pade method: " << numPade << std::endl;
+    std::cout << "   largest difference in the log likelihood of a word between the two: " << maxDiff << " (limit 1e-9)" << std::endl;
+    std::cout << "   largest change of the log likelihood of a word from one draw to the next: " << maxChange << " (must be more than 0.1)" << std::endl;
+    if (alns.empty() == true || !(maxDiff < 1.0e-9) || !(maxChange > 0.1))
+        passed = false;
+    return passed;
+}
+
 /* Test "branchfactors": each line of the reference file has lambda, mu
    and the branch length, then B, E, H and N to 21 digits. */
 static bool testBranchFactors(const std::string& fileName) {
@@ -1239,13 +1682,19 @@ int main(int argc, char* argv[]) {
     if (argc == 3 && std::string(argv[1]) == "branchfactors")
         return report("branch factors B, E, H and N", testBranchFactors(argv[2])) ? 0 : 1;
 
-    if (argc != 4 && !(argc == 3 && std::string(argv[1]) == "topology"))
+    if (argc == 3 && std::string(argv[1]) == "tiprobs")
+        return report("transition probabilities from the eigen system", testTransitionProbabilities(argv[2])) ? 0 : 1;
+
+    const bool needsNoReference = (argc == 3 && (std::string(argv[1]) == "topology" || std::string(argv[1]) == "generalmodel"));
+    if (argc != 4 && needsNoReference == false)
         {
         std::cout << "usage: tt2tests <likelihood|alignment|branchprior|indelrates> toy3.json toy3_reference.txt" << std::endl;
         std::cout << "       tt2tests subtrees toy4.json toy4_reference.txt" << std::endl;
         std::cout << "       tt2tests gammashape toy3.json toy3_gamma_reference.txt" << std::endl;
         std::cout << "       tt2tests topology toy5.json" << std::endl;
         std::cout << "       tt2tests branchfactors branch_factors_reference.txt" << std::endl;
+        std::cout << "       tt2tests tiprobs tiprobs_reference.txt" << std::endl;
+        std::cout << "       tt2tests generalmodel toy4.json" << std::endl;
         return 1;
         }
     std::string test = argv[1];
@@ -1254,9 +1703,9 @@ int main(int argc, char* argv[]) {
     JsonData& jd = JsonData::jsonInstance();
     jd.readJsonFile(argv[2]);
     std::map<std::string,double> ref;
-    if (test != "subtrees" && test != "topology")
+    if (test != "subtrees" && needsNoReference == false)
         ref = readReference(argv[3]);
-    if (test != "subtrees" && test != "topology" && ref.empty() == true)
+    if (test != "subtrees" && needsNoReference == false && ref.empty() == true)
         {
         std::cout << "Could not read reference values from \"" << argv[3] << "\"" << std::endl;
         return 1;
@@ -1276,7 +1725,7 @@ int main(int argc, char* argv[]) {
     // make the model and set the tree and the rates to the test values
     ThreadPool pool;
     RandomVariable rng(20031);
-    Model model(&rng, jc69, &pool);
+    Model model(&rng, (test == "generalmodel") ? gtr : jc69, &pool);
     if (setTestValues(model) == false)
         return 1;
     std::cout << std::defaultfloat << std::setprecision(6);
@@ -1296,6 +1745,8 @@ int main(int argc, char* argv[]) {
         passed = report("trees of words that lack taxa" + suffix, testSubtrees(model, rng, argv[3]));
     else if (test == "topology")
         passed = report("topology move", testTopology(model, rng));
+    else if (test == "generalmodel")
+        passed = report("likelihood with the eigen system and with the Pade method", testGeneralModel(model, rng));
     else
         std::cout << "Unknown test \"" << test << "\"" << std::endl;
 

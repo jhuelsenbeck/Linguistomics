@@ -235,6 +235,7 @@ MathCache.o: MathCache.cpp MathCache.hpp Container.hpp
 # Files that depend on MathCache.hpp
 LikelihoodCalculator.o: LikelihoodCalculator.cpp LikelihoodCalculator.hpp MathCache.hpp TKF91Chain.hpp
 TKF91Chain.o: TKF91Chain.cpp TKF91Chain.hpp TKF91BranchFactors.hpp
+RateMatrix.o: RateMatrix.cpp RateMatrix.hpp
 TKF91StochasticMapping.o: TKF91StochasticMapping.cpp TKF91StochasticMapping.hpp TKF91Chain.hpp
 TransitionProbabilities.o: TransitionProbabilities.cpp TransitionProbabilities.hpp ParameterGammaShape.hpp
 ParameterGammaShape.o: ParameterGammaShape.cpp ParameterGammaShape.hpp
@@ -248,7 +249,7 @@ Threads.o: Threads.cpp Threads.hpp MathCache.hpp
 # macOS-specific dependencies
 ifeq ($(PLATFORM),macos)
 MathCacheAccelerated.o: MathCacheAccelerated.cpp MathCacheAccelerated.hpp MathCache.hpp Container.hpp
-CtmcAccelerated.o: CtmcAccelerated.cpp CtmcAccelerated.hpp Ctmc.hpp
+CtmcAccelerated.o: CtmcAccelerated.cpp CtmcAccelerated.hpp Ctmc.hpp RateMatrix.hpp
 GPUMatrixExponentialBatch.o: GPUMatrixExponentialBatch.mm GPUMatrixExponentialBatch.hpp Container.hpp
 TransitionProbabilitiesGpu.o: TransitionProbabilitiesGpu.cpp TransitionProbabilitiesGpu.hpp TransitionProbabilities.hpp MatrixPool.hpp
 endif
@@ -286,6 +287,8 @@ test: $(TEST_TARGET)
 	./$(TEST_TARGET) subtrees    Tests/toy4.json Tests/toy4_gamma_reference.txt
 	./$(TEST_TARGET) alignment   Tests/toy3.json Tests/toy3_gamma_reference.txt
 	./$(TEST_TARGET) gammashape  Tests/toy3.json Tests/toy3_gamma_reference.txt
+	./$(TEST_TARGET) tiprobs      Tests/tiprobs_reference.txt
+	./$(TEST_TARGET) generalmodel Tests/toy4.json
 	@echo "All tests passed"
 
 # the test program is every object file of the program except main.o

@@ -16,6 +16,7 @@ class CtmcAccelerated : public Ctmc {
                                    ~CtmcAccelerated(void);
         MathCache*                  allocateMathCache(void) override;
         void                        computeTransitionProbs(double branchLength, DoubleMatrix* output, MathCache* cache) const override;
+        bool                        computesQuickly(void) const override;
         
         const double*               getQData(void) const;
         

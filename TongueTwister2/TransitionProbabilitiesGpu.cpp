@@ -71,6 +71,15 @@ void TransitionProbabilitiesGpu::computeDirtyMatrices(void) {
     const size_t n = map->getDirtyCount();
     if (n == 0)
         return;
+
+    // A model that computes a matrix in a few microseconds (from the eigen
+    // system of its rate matrix) gains nothing from threads or the GPU.
+    if (subModel->computesQuickly() == true)
+        {
+        for (size_t i=0; i<n; i++)
+            subModel->computeTransitionProbs(map->getDirtyBranchLength(i), map->getDirtyMatrix(i), &singleCache);
+        return;
+        }
     
     if (n > maxCalculatorsUsedRecently)
         maxCalculatorsUsedRecently = n;
@@ -152,6 +161,7 @@ void TransitionProbabilitiesGpu::computeDirtyMatricesBatched(void) {
         
         // batch compute all matrix exponentials using ThreadPool 
         gpuBatcher->computeBatch(Q, batchBranchLengths, batchOutputs, pool);
+        RateMatrix::countNotFromEigenSystem((long)n);
         }
     else
         {

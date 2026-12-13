@@ -44,6 +44,8 @@ class UserSettings {
         bool                    getUseOnlyCompleteWords(void) { return useOnlyCompleteWords; }
         bool                    getUseClockConstraint(void) { return useClockConstraint; }
         bool                    getEstimateTopology(void) { return estimateTopology; }
+        bool                    getUseEigenSystem(void) { return useEigenSystem; }
+        void                    setUseEigenSystem(bool tf) { useEigenSystem = tf; }
     
     private:
                                 UserSettings(void);
@@ -69,6 +71,7 @@ class UserSettings {
         double                  temperature;
         bool                    useClockConstraint;
         bool                    estimateTopology;
+        bool                    useEigenSystem;
         int                     firstBurnLength;
         int                     tuneLength;
         int                     burnLength;

@@ -336,6 +336,7 @@ bool Model::initializeSubstitutionModel(void) {
     // initialize the substitution model
     Ctmc* subModel = nullptr; // note that subModel is not owned by Model (see below, near end of function)
     rateMatrix = nullptr;
+    RateMatrix::setUseEigenSystem(settings.getUseEigenSystem());
     if (modelType == jc69)
         {
         std::cout << "   * Model Type: Jukes-Cantor" << std::endl;
@@ -379,6 +380,16 @@ bool Model::initializeSubstitutionModel(void) {
         Msg::error("Unknown model type");
     if (subModel == nullptr)
         Msg::error("Failed to create substitution model");
+
+    if (rateMatrix != nullptr)
+        {
+        if (RateMatrix::getUseEigenSystem() == false)
+            std::cout << "   * Transition probabilities: Pade method" << std::endl;
+        else if (rateMatrix->eigenSystemIsUsable() == true)
+            std::cout << "   * Transition probabilities: eigen system of the rate matrix" << std::endl;
+        else
+            std::cout << "   * Transition probabilities: eigen system of the rate matrix (not usable for the starting values; Pade method until it is)" << std::endl;
+        }
 
     // gamma-distributed substitution rates across the columns of an alignment
     ParameterGammaShape* gammaShape = nullptr;

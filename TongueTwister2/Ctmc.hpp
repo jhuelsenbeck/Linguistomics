@@ -18,6 +18,9 @@ class Ctmc {
         virtual MathCache*          allocateMathCache(void) = 0;
         bool                        checkTransitionProbabilities(DoubleMatrix* m, double thresshold) const;
         virtual void                computeTransitionProbs(double branchLength, DoubleMatrix* output, MathCache* cache=nullptr) const = 0;
+                                    // true when one matrix takes so little time that a batch is best computed
+                                    // one matrix after the other, with no threads and no GPU
+        virtual bool                computesQuickly(void) const { return false; }
         size_t                      getNumStates(void) const { return numStates; }
         
     protected:

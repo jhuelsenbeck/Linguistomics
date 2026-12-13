@@ -29,6 +29,7 @@ UserSettings::UserSettings(void) {
     useOnlyCompleteWords        = false;
     useClockConstraint          = false;
     estimateTopology            = false;
+    useEigenSystem              = true;
     firstBurnLength             = 0;
     preburninLength             = 0;
     tuneLength                  = 0;
@@ -74,6 +75,11 @@ void UserSettings::readCommandLineArguments(int argc, char* argv[]) {
         .default_value(std::string("auto"))
         .choices("auto", "cpu-threaded", "cpu-batched", "gpu-batched")
         .help("Matrix exponential compute backend (auto/cpu-threaded/cpu-batched/gpu-batched)");
+    
+    // transition probabilities from the eigen system of the rate matrix
+    program.add_argument("-ei", "--eigen")
+        .default_value(std::string("yes"))
+        .help("Compute transition probabilities of the gtr and custom models from the eigen system of the rate matrix (yes), or always by the Pade method (no)");
     
     // branch length prior parameter
     program.add_argument("-l", "--lambda")
@@ -259,6 +265,11 @@ void UserSettings::readCommandLineArguments(int argc, char* argv[]) {
         Msg::error("Unknown option \"" + topologyStr + "\" for --topology (yes/no)");
     estimateTopology = (topologyStr == "yes");
     
+    std::string eigenStr = program.get<std::string>("-ei");
+    if (eigenStr != "yes" && eigenStr != "no")
+        Msg::error("Unknown option \"" + eigenStr + "\" for --eigen (yes/no)");
+    useEigenSystem = (eigenStr == "yes");
+    
     std::string completeStr = program.get<std::string>("-c");
     useOnlyCompleteWords = (completeStr == "yes");
     
@@ -334,6 +345,18 @@ void UserSettings::readJsonSettings(void) {
             estimateTopology = false;
         else if (res == "yes")
             estimateTopology = true;
+        else
+            Msg::error("Unknown option" + res);
+        }
+
+    it = j.find("Eigen");
+    if (it != j.end())
+        {
+        std::string res = getVariable(j, "Eigen");
+        if (res == "no")
+            useEigenSystem = false;
+        else if (res == "yes")
+            useEigenSystem = true;
         else
             Msg::error("Unknown option" + res);
         }
@@ -466,6 +489,13 @@ void UserSettings::print(void) {
         std::cout << "   * Matrix exponential backend              = cpu-batched" << std::endl;
     else if (matrixExpBackend == gpuBatched)
         std::cout << "   * Matrix exponential backend              = gpu-batched" << std::endl;
+    if (substitutionModel == gtr || substitutionModel == custom)
+        {
+        if (useEigenSystem == true)
+            std::cout << "   * Transition probabilities                = eigen system of the rate matrix" << std::endl;
+        else
+            std::cout << "   * Transition probabilities                = Pade method" << std::endl;
+        }
     if (estimateTopology == false)
         std::cout << "   * Tree topology                           = fixed (the input tree)" << std::endl;
     else

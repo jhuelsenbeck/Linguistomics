@@ -40,6 +40,10 @@ data files that the C++ tests read:
     branch_factors_reference.txt
                          B, E, H and N of equation (1) for a grid of rates
                          and branch lengths, computed with 300 digits
+    tiprobs_reference.txt
+                         transition probabilities exp(Qt) of two
+                         time-reversible rate matrices for branch lengths
+                         from 1e-9 to 50, computed with 80 digits
 
 The checks are:
 
@@ -86,6 +90,7 @@ import itertools
 import json
 import math
 import os
+import random
 from decimal import Decimal, localcontext
 
 
@@ -169,6 +174,77 @@ def gamma_rates(alpha, ncat):
     upper = [incomplete_gamma(alpha + 1.0, alpha * q) for q in cuts[1:]] + [1.0]
     lower = [0.0] + upper[:-1]
     return [ncat * (u - l) for u, l in zip(upper, lower)]
+
+
+def reversible_rate_matrix(rates, freqs):
+    """The rate matrix with q_ij = r_ij pi_j, scaled so that the average
+    rate is one, in exact decimal arithmetic. rates[i][j] (i < j) are the
+    exchangeabilities and freqs the stationary frequencies, as floats; the
+    floats are taken as the exact numbers they are. The caller sets the
+    number of digits of the decimal context."""
+    n = len(freqs)
+    f = [Decimal(x) for x in freqs]
+    Q = [[Decimal(0)] * n for _ in range(n)]
+    for i in range(n):
+        for j in range(n):
+            if i != j:
+                Q[i][j] = Decimal(rates[min(i, j)][max(i, j)]) * f[j]
+        Q[i][i] = -sum(Q[i][j] for j in range(n) if j != i)
+    average = sum(f[i] * -Q[i][i] for i in range(n))
+    return [[x / average for x in row] for row in Q]
+
+
+def matrix_exponential(Q, t, digits=80):
+    """exp(Q t) by the Taylor series with scaling and squaring, in decimal
+    arithmetic with the given number of digits."""
+    n = len(Q)
+    with localcontext() as ctx:
+        ctx.prec = digits
+        A = [[x * Decimal(t) for x in row] for row in Q]
+        norm = max(sum(abs(x) for x in row) for row in A)
+        squarings = 0
+        while norm > Decimal("0.5"):
+            norm /= 2
+            squarings += 1
+        A = [[x / (2 ** squarings) for x in row] for row in A]
+
+        def mul(X, Y):
+            return [[sum(X[i][k] * Y[k][j] for k in range(n)) for j in range(n)] for i in range(n)]
+
+        P = [[Decimal(1) if i == j else Decimal(0) for j in range(n)] for i in range(n)]
+        term = [row[:] for row in P]
+        for k in range(1, 200):
+            term = [[x / k for x in row] for row in mul(term, A)]
+            P = [[P[i][j] + term[i][j] for j in range(n)] for i in range(n)]
+            if max(abs(x) for row in term for x in row) < Decimal(10) ** (-(digits - 5)):
+                break
+        for _ in range(squarings):
+            P = mul(P, P)
+        return P
+
+
+def tiprobs_cases():
+    """The two rate matrices of tiprobs_reference.txt: six states with
+    ordinary frequencies, and twelve states whose frequencies differ by a
+    factor of about 100,000, with some exchangeabilities equal to zero."""
+    rng = random.Random(2003)
+    cases = []
+    for n, spread, zeros in ((6, 1.5, 0), (12, 11.5, 5)):
+        raw = [math.exp(-spread * i / (n - 1.0)) * (0.5 + rng.random()) for i in range(n)]
+        freqs = [x / sum(raw) for x in raw]
+        rates = [[0.0] * n for _ in range(n)]
+        for i in range(n):
+            for j in range(i + 1, n):
+                rates[i][j] = 0.05 + 3.0 * rng.random() ** 2
+        for _ in range(zeros):
+            i = rng.randrange(n - 1)
+            j = rng.randrange(i + 1, n)
+            rates[i][j] = 0.0
+        cases.append((n, freqs, rates))
+    return cases
+
+
+TIPROBS_TIMES = [1e-9, 1e-6, 1e-3, 0.01, 0.1, 1.0, 10.0, 50.0]
 
 
 class Tree:
@@ -781,7 +857,46 @@ def main():
                     vals = branch_factors(lam, mu, t)
                     f.write(f"{lam!r} {mu!r} {t!r} " + " ".join(f"{v:.20e}" for v in vals) + "\n")
     print()
-    print("wrote toy3.json, toy4.json, toy5.json, the four reference files for toy3 and toy4, and branch_factors_reference.txt")
+    # transition probabilities of two time-reversible rate matrices
+    worst_row, worst_balance, worst_semigroup = Decimal(0), Decimal(0), Decimal(0)
+    with localcontext() as ctx:
+        ctx.prec = 80
+        with open(os.path.join(here, "tiprobs_reference.txt"), "w") as f:
+            f.write("# Written by tkf91_reference.py. Do not edit.\n")
+            f.write("# Transition probabilities exp(Qt) of time-reversible rate matrices, q_ij = r_ij pi_j,\n")
+            f.write("# scaled to an average rate of one. Computed with 80 digits.\n")
+            f.write("# matrix <number> <states> / freqs <number> pi_0 ... / rates <number> r_01 r_02 ... (i < j, by rows)\n")
+            f.write("# P <number> <t> <row> p_row,0 p_row,1 ...\n")
+            for m, (n, freqs, rates) in enumerate(tiprobs_cases()):
+                f.write(f"matrix {m} {n}\n")
+                f.write(f"freqs {m} " + " ".join(repr(x) for x in freqs) + "\n")
+                f.write(f"rates {m} " + " ".join(repr(rates[i][j]) for i in range(n) for j in range(i + 1, n)) + "\n")
+                Q = reversible_rate_matrix(rates, freqs)
+                known = {}
+                for t in TIPROBS_TIMES:
+                    P = matrix_exponential(Q, t)
+                    known[t] = P
+                    for i in range(n):
+                        f.write(f"P {m} {t!r} {i} " + " ".join(f"{float(x):.17e}" for x in P[i]) + "\n")
+                        worst_row = max(worst_row, abs(sum(P[i]) - 1))
+                        for j in range(n):
+                            worst_balance = max(worst_balance, abs(Decimal(freqs[i]) * P[i][j] - Decimal(freqs[j]) * P[j][i]))
+                # exp(Q 0.11) = exp(Q 0.1) exp(Q 0.01)
+                both = matrix_exponential(Q, Decimal("0.1") + Decimal("0.01"))
+                a = matrix_exponential(Q, Decimal("0.1"))
+                b = matrix_exponential(Q, Decimal("0.01"))
+                for i in range(n):
+                    for j in range(n):
+                        worst_semigroup = max(worst_semigroup, abs(both[i][j] - sum(a[i][k] * b[k][j] for k in range(n))))
+    good = worst_row < Decimal("1e-60") and worst_balance < Decimal("1e-60") and worst_semigroup < Decimal("1e-60")
+    ok = ok and good
+    print()
+    print("Transition probabilities for tiprobs_reference.txt")
+    print(f"  rows sum to one within {float(worst_row):.1e}, pi_i p_ij = pi_j p_ji within {float(worst_balance):.1e},")
+    print(f"  exp(Q 0.11) = exp(Q 0.1) exp(Q 0.01) within {float(worst_semigroup):.1e}   {'PASS' if good else 'FAIL'}")
+
+    print("wrote toy3.json, toy4.json, toy5.json, the four reference files for toy3 and toy4,")
+    print("branch_factors_reference.txt and tiprobs_reference.txt")
     print("ALL CHECKS PASSED" if ok else "SOME CHECKS FAILED")
     return 0 if ok else 1
 

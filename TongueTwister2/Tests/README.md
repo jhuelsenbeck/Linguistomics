@@ -5,7 +5,7 @@ from the `TongueTwister2` folder with
 
     make test
 
-This builds `Tests/tt2tests` and runs eleven tests. Each prints `PASS` or
+This builds `Tests/tt2tests` and runs thirteen tests. Each prints `PASS` or
 `FAIL`, and `make` stops at the first failure. Once the program is built,
 the tests take about three minutes; the test of the topology move and the
 test of the gamma shape parameter take most of that.
@@ -57,7 +57,8 @@ no reference values.
 | `toy4_gamma_reference.txt` | As `toy4_reference.txt`, with the same gamma-distributed rates |
 | `toy5.json` | The four words of the five-taxon case, with the branch lengths and rates |
 | `branch_factors_reference.txt` | B, E, H and N of equation (1) for a grid of rates and branch lengths, computed with 300 digits |
-| `tkf91_reference.py` | The independent Python version that writes the eight files above |
+| `tiprobs_reference.txt` | Transition probabilities of two time-reversible rate matrices (6 and 12 states) for branch lengths from 1e-9 to 50, computed with 80 digits |
+| `tkf91_reference.py` | The independent Python version that writes the nine files above |
 | `tests.cpp` | The test program |
 
 ## The tests
@@ -73,6 +74,8 @@ no reference values.
 | `indelrates` | The indel-rate window move and the draw from the prior give the exact means and variances of the prior |
 | `likelihood`, `subtrees`, `alignment` with the gamma reference files | The same three tests with gamma-distributed substitution rates. The test program reads the shape and the number of categories from the reference file and makes the model with them |
 | `gammashape` | The rates of the categories are those of the Python version, and they have mean one over the range of the shape parameter. The move on the shape parameter and the draw from the prior, with the prior alone as the target, give the mean, the variance and one quantile of the prior. With the data and everything else held fixed, the move gives the posterior mean of the shape parameter found by numerical integration, and the likelihood carried along by the chain agrees with the likelihood computed from nothing |
+| `tiprobs` | The transition probabilities from the eigen system of the rate matrix: against the values computed with 80 digits; the decomposition from LAPACK against the Jacobi method, for 84 states; against the Pade method, the closed form for equal exchangeabilities, P(s) P(t) = P(s + t), detailed balance and the row sums, for 84 states; that the eigen system is not used when the frequencies are very unequal or when it is switched off, and that it is restored with the rate matrix |
+| `generalmodel` | With the gtr model on the four-taxon case, the likelihood of every word is the same (to 1e-9) with the transition probabilities from the eigen system and by the Pade method, for ten draws of the frequencies and exchangeabilities |
 
 The `alignment` test reports the total variation distance between the
 observed frequencies and the exact distribution. A correct sampler gives
@@ -92,7 +95,7 @@ Run it with
 
     python3 -B Tests/tkf91_reference.py
 
-It makes seven checks and then writes the eight data files again:
+It makes seven checks and then writes the nine data files again:
 
 1. Theorem 1 gives the same value wherever the root is placed on the tree.
 2. On a tree rooted at a tip, the chain, summed over the 101 alignments,
@@ -117,6 +120,31 @@ It makes seven checks and then writes the eight data files again:
 
 Checks 4 and 5 are why a state of the MCMC is a column-ordered alignment,
 and why the root tip and the order of the descendants are fixed by rule.
+
+For `tiprobs_reference.txt` it computes exp(Qt) by the Taylor series with
+scaling and squaring, in decimal arithmetic with 80 digits, and checks
+that the rows sum to one, that pi_i p_ij = pi_j p_ji, and that
+exp(Q 0.11) = exp(Q 0.1) exp(Q 0.01).
+
+## Transition probabilities of the gtr and custom models
+
+The rate matrices of these models are time reversible, so
+S = Pi^(1/2) Q Pi^(-1/2) is symmetric. The program finds the eigenvalues
+and eigenvectors of S once for a rate matrix (LAPACK `dsyevd`; the Jacobi
+method where there is no LAPACK), and then computes the transition
+probabilities for a branch with one symmetric matrix product. The
+formulas are in `RateMatrix.hpp`.
+
+The Pade method is still there. The program uses it
+
+- when the largest frequency is more than 1,000,000 times the smallest,
+  because the error of the eigen method grows with that ratio;
+- when a row of the result does not sum to one within 1e-9;
+- always, with `--eigen no` on the command line or `"Eigen": "no"` at the
+  top level of the JSON file.
+
+At the end of a run the program prints how many matrices came from the
+eigen system and how many from the Pade method.
 
 ## Gamma-distributed substitution rates
 

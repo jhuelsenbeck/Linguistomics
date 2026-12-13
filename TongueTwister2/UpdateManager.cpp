@@ -326,6 +326,15 @@ void UpdateManager::setProposalProbabilities(void) {
 void UpdateManager::summary(void) {
 
     updateInfo.print();
+
+    // how the matrices of transition probabilities were computed
+    if (rateMatrix != nullptr)
+        {
+        std::cout << std::endl;
+        std::cout << "   Transition Probability Matrices" << std::endl;
+        std::cout << "   * From the eigen system of the rate matrix: " << RateMatrix::getNumFromEigenSystem() << std::endl;
+        std::cout << "   * By the Pade method:                       " << RateMatrix::getNumNotFromEigenSystem() << std::endl;
+        }
 }
 
 void UpdateManager::tune(void) {
