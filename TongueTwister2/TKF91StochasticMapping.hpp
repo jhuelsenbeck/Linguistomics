@@ -65,8 +65,13 @@ class TKF91StochasticMapping : public TKF91Chain {
         std::string                     newickString(void) const;
         int                             getCognateIndex(void);
 
+                                        // the substitutions on a stretch of branch, given the states at both ends
+        static bool                     sampleEndpointConditionedPath(const double* q, size_t n, double rate, double segmentLength, int startState, int endState,
+                                                                      double endProbability, RandomVariable* rng, int lineage, std::vector<MappedEvent>& out,
+                                                                      std::vector<double>& work, std::vector<double>& terms);
+
     protected:
-        virtual void                    drawEndpointConditionedSubstitutions(double segmentLength, int startState, int endState, int lineage, std::vector<MappedEvent>& out);
+        virtual void                    drawEndpointConditionedSubstitutions(double segmentLength, int startState, int endState, double endProbability, int lineage, std::vector<MappedEvent>& out);
 
         int                             drawFreeEndSubstitutions(double segmentLength, int startState, int lineage, std::vector<MappedEvent>& out);
         int                             drawFreshLinkSubstitutions(double segmentLength, int endState, int lineage, std::vector<MappedEvent>& out);
@@ -102,7 +107,7 @@ class TKF91StochasticMapping : public TKF91Chain {
         static constexpr double         notComputed  = -1.0;      // validateExpectations: not run
 
         static constexpr size_t         maxClosureIterations = 100000;
-        static constexpr size_t         maxRejectionAttempts = 1000000;
+        static constexpr size_t         maxRejectionAttempts = 1000000;    // only for a rate matrix that is not time reversible
         static constexpr double         reversibilityTolerance = 1.0e-10;
 
                                         // injected dependencies
@@ -126,6 +131,8 @@ class TKF91StochasticMapping : public TKF91Chain {
                                         // scratch
         std::vector<MappedEvent>        substitutionWork;
         std::vector<MappedEvent>        reversalWork;
+        std::vector<double>             pathWork;          // sampleEndpointConditionedPath: the vectors R^k e_g
+        std::vector<double>             pathTerms;         // and the terms of the sum over the number of jumps
 };
 
 #endif

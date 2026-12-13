@@ -13,6 +13,7 @@
           tt2tests branchfactors branch_factors_reference.txt
           tt2tests tiprobs tiprobs_reference.txt
           tt2tests generalmodel toy4.json
+          tt2tests paths
 
    where <test> is one of
 
@@ -104,6 +105,23 @@
    with the eigen system and with the Pade method, for ten draws of the
    frequencies and exchangeabilities.
 
+   The test "paths" is about the substitutions the stochastic mapper puts
+   on a branch when the states at both ends are known
+   (TKF91StochasticMapping::sampleEndpointConditionedPath). It needs no
+   model and no file. For a rate matrix with five states, one of them
+   rare, it draws 300,000 histories in each of seven cases and compares
+
+     - the mean time spent in each state,
+     - the mean number of substitutions of each kind,
+     - the fraction of histories with no substitution
+
+   with their exact values, which are integrals of products of transition
+   probabilities (Hobolth and Jensen 2011) and are computed here by
+   Simpson's rule. One case has an end state that is reached with
+   probability 2e-7, which a method that simulates forward and rejects
+   cannot do in a million tries. Every history must also start and end in the given states
+   and have its events in order.
+
    The program returns 0 when the test passes and 1 when it fails.
    Run all of them with "make test". */
 
@@ -134,6 +152,7 @@
 #include "RandomVariable.hpp"
 #include "RateMatrix.hpp"
 #include "TKF91BranchFactors.hpp"
+#include "TKF91StochasticMapping.hpp"
 #include "Threads.hpp"
 #include "TransitionProbabilities.hpp"
 #include "Tree.hpp"
@@ -1559,6 +1578,143 @@ static bool testTransitionProbabilities(const std::string& fileName) {
     return passed;
 }
 
+/* Test "paths": see the comment at the top of the file. */
+static bool testPaths(void) {
+
+    const size_t n = 5;
+    RateMatrixForTest rm(n);
+    const double f[5] = { 0.45, 0.30, 0.20, 0.04999, 0.00001 };
+    const double r[10] = { 1.3, 0.4, 2.1, 0.7, 0.9, 1.6, 0.3, 0.5, 2.4, 1.1 };
+    size_t idx = 0;
+    for (size_t i=0; i<n; i++)
+        {
+        rm.freqs[i] = f[i];
+        for (size_t j=i+1; j<n; j++)
+            rm.rates[i * n + j] = r[idx++];
+        }
+    RateMatrix::setUseEigenSystem(true);
+    rm.updateRateMatrix();
+    const double* q = rm.getQ().begin();
+
+    struct Case { int start; int end; double length; double rate; bool giveEndProbability; const char* what; };
+    const Case cases[7] = {
+        { 0, 0, 0.30, 1.0, true,  "same state at both ends" },
+        { 1, 2, 0.05, 1.0, true,  "a change on a short branch" },
+        { 0, 4, 0.02, 1.0, true,  "a change to the rare state on a short branch" },
+        { 4, 0, 0.02, 1.0, true,  "a change from the rare state on a short branch" },
+        { 2, 3, 1.50, 2.5, true,  "a long branch at rate 2.5" },
+        { 3, 3, 4.00, 1.0, true,  "a very long branch" },
+        { 1, 2, 0.40, 1.0, false, "the end probability not given (the sum is used)" } };
+    const long numPaths = 300000;
+    const int numIntervals = 400;       // Simpson's rule
+
+    RandomVariable rng(1953);
+    std::vector<double> work, terms, workP, p0(n * n), p1(n * n), pEnd(n * n);
+    std::vector<MappedEvent> path;
+    bool passed = true;
+    for (const Case& c : cases)
+        {
+        const double T = c.length;
+        const size_t a = (size_t)c.start, g = (size_t)c.end;
+        rm.computeTransitionProbabilities(c.rate * T, pEnd.data(), workP);
+        const double pag = pEnd[a * n + g];
+
+        // exact values: integrals over the time s of the product
+        // p(a -> x in s) p(y -> g in T - s), by Simpson's rule
+        std::vector<double> integral(n * n, 0.0);
+        for (int k=0; k<=numIntervals; k++)
+            {
+            const double s = T * k / numIntervals;
+            const double weight = ((k == 0 || k == numIntervals) ? 1.0 : ((k % 2 == 1) ? 4.0 : 2.0)) * T / (3.0 * numIntervals);
+            rm.computeTransitionProbabilities(c.rate * s, p0.data(), workP);
+            rm.computeTransitionProbabilities(c.rate * (T - s), p1.data(), workP);
+            for (size_t x=0; x<n; x++)
+                for (size_t y=0; y<n; y++)
+                    integral[x * n + y] += weight * p0[a * n + x] * p1[y * n + g];
+            }
+        std::vector<double> exact(n * n);      // [x*n+x]: time in x; [x*n+y]: number of substitutions x -> y
+        for (size_t x=0; x<n; x++)
+            for (size_t y=0; y<n; y++)
+                exact[x * n + y] = ((x == y) ? 1.0 : c.rate * q[x * n + y]) * integral[x * n + y] / pag;
+        const double exactNone = (a == g) ? std::exp(q[a * n + a] * c.rate * T) / pag : 0.0;
+
+        // the histories
+        std::vector<double> sum(n * n, 0.0), sumSq(n * n, 0.0), one(n * n);
+        long numNone = 0, numBad = 0;
+        double numSubstitutions = 0.0;
+        for (long i=0; i<numPaths; i++)
+            {
+            const bool ok = TKF91StochasticMapping::sampleEndpointConditionedPath(q, n, c.rate, T, c.start, c.end, (c.giveEndProbability ? pag : 0.0),
+                                                                                  &rng, 0, path, work, terms);
+            std::fill(one.begin(), one.end(), 0.0);
+            size_t cur = a;
+            double t = 0.0;
+            bool good = ok;
+            for (const MappedEvent& e : path)
+                {
+                if (e.kind != MappedEvent::Substitution || (size_t)e.fromState != cur || e.toState == e.fromState || e.toState < 0 || (size_t)e.toState >= n || !(e.time >= t) || !(e.time <= T))
+                    {
+                    good = false;
+                    break;
+                    }
+                one[cur * n + cur] += e.time - t;
+                one[cur * n + (size_t)e.toState] += 1.0;
+                t = e.time;
+                cur = (size_t)e.toState;
+                }
+            one[cur * n + cur] += T - t;
+            if (cur != g)
+                good = false;
+            if (good == false)
+                {
+                numBad++;
+                continue;
+                }
+            if (path.empty() == true)
+                numNone++;
+            numSubstitutions += (double)path.size();
+            for (size_t k=0; k<n*n; k++)
+                {
+                sum[k] += one[k];
+                sumSq[k] += one[k] * one[k];
+                }
+            }
+
+        // compare. The limit for a mean is five standard errors, with the
+        // variance taken as at least the exact mean times the largest value
+        // (so that a kind of substitution that was never drawn has a limit too).
+        double worst = 0.0;
+        for (size_t x=0; x<n; x++)
+            for (size_t y=0; y<n; y++)
+                {
+                const size_t k = x * n + y;
+                const double mean = sum[k] / numPaths;
+                const double variance = std::max(0.0, sumSq[k] / numPaths - mean * mean) + exact[k] * ((x == y) ? T : 1.0);
+                const double limit = 5.0 * std::sqrt(variance / numPaths) + 1.0e-12;
+                worst = std::max(worst, std::fabs(mean - exact[k]) / limit);
+                }
+        const double fractionNone = (double)numNone / numPaths;
+        const double limitNone = 5.0 * std::sqrt((exactNone * (1.0 - exactNone) + 1.0e-12) / numPaths) + 1.0e-12;
+        worst = std::max(worst, std::fabs(fractionNone - exactNone) / limitNone);
+        double exactSubstitutions = 0.0;
+        for (size_t x=0; x<n; x++)
+            for (size_t y=0; y<n; y++)
+                if (x != y)
+                    exactSubstitutions += exact[x * n + y];
+        std::cout << "   from state " << c.start << " to state " << c.end << ", length " << T << ", rate " << c.rate << " (" << c.what << ")" << std::endl;
+        std::cout << "      probability of the end state: " << pag << std::endl;
+        std::cout << "      substitutions on average: " << numSubstitutions / numPaths << ", exact " << exactSubstitutions
+                  << "; none: " << fractionNone << ", exact " << exactNone << std::endl;
+        std::cout << "      time in the start state: " << sum[a * n + a] / numPaths << ", exact " << exact[a * n + a] << std::endl;
+        std::cout << "      largest difference from an exact value, as a fraction of its limit: " << worst << " (must be less than 1)" << std::endl;
+        if (numBad > 0)
+            std::cout << "      histories that are not valid: " << numBad << std::endl;
+        if (numBad > 0 || !(worst < 1.0))
+            passed = false;
+        }
+    return passed;
+}
+
 /* Test "generalmodel": see the comment at the top of the file. */
 static bool testGeneralModel(Model& model, RandomVariable& rng) {
 
@@ -1682,6 +1838,9 @@ int main(int argc, char* argv[]) {
     if (argc == 3 && std::string(argv[1]) == "branchfactors")
         return report("branch factors B, E, H and N", testBranchFactors(argv[2])) ? 0 : 1;
 
+    if (argc == 2 && std::string(argv[1]) == "paths")
+        return report("substitution histories given the states at both ends", testPaths()) ? 0 : 1;
+
     if (argc == 3 && std::string(argv[1]) == "tiprobs")
         return report("transition probabilities from the eigen system", testTransitionProbabilities(argv[2])) ? 0 : 1;
 
@@ -1695,6 +1854,7 @@ int main(int argc, char* argv[]) {
         std::cout << "       tt2tests branchfactors branch_factors_reference.txt" << std::endl;
         std::cout << "       tt2tests tiprobs tiprobs_reference.txt" << std::endl;
         std::cout << "       tt2tests generalmodel toy4.json" << std::endl;
+        std::cout << "       tt2tests paths" << std::endl;
         return 1;
         }
     std::string test = argv[1];

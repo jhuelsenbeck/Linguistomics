@@ -289,6 +289,7 @@ test: $(TEST_TARGET)
 	./$(TEST_TARGET) gammashape  Tests/toy3.json Tests/toy3_gamma_reference.txt
 	./$(TEST_TARGET) tiprobs      Tests/tiprobs_reference.txt
 	./$(TEST_TARGET) generalmodel Tests/toy4.json
+	./$(TEST_TARGET) paths
 	@echo "All tests passed"
 
 # the test program is every object file of the program except main.o

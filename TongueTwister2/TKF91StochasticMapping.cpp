@@ -481,7 +481,7 @@ void TKF91StochasticMapping::realizeLineage(const TKF91Event& ev, int lineageInd
             if (survived)
                 {
                 // link persisted: substitutions a->g along the branch
-                drawEndpointConditionedSubstitutions(L, a, g, lineageIndex, substitutionWork);
+                drawEndpointConditionedSubstitutions(L, a, g, tp[(size_t)a*n + (size_t)g], lineageIndex, substitutionWork);
                 emitSubstitutions(hist.events[v], substitutionWork, 0.0);
                 }
             else
@@ -597,16 +597,185 @@ int TKF91StochasticMapping::simulateForward(double segmentLength, int startState
 }
 
 /* Both ends pinned: the link is present at both nodes and its states there are
-   already drawn. Nielsen rejection sampling. */
-void TKF91StochasticMapping::drawEndpointConditionedSubstitutions(double segmentLength, int startState, int endState, int lineage, std::vector<MappedEvent>& out) {
+   already drawn. endProbability is the transition probability from the one
+   state to the other over the branch, for the rate of the lineage. */
+void TKF91StochasticMapping::drawEndpointConditionedSubstitutions(double segmentLength, int startState, int endState, double endProbability, int lineage, std::vector<MappedEvent>& out) {
 
     requireRateMatrix();
-    for (size_t attempt=0; attempt<maxRejectionAttempts; attempt++)
+    if (sampleEndpointConditionedPath(rateMatrix.data(), numStates, lineageRate, segmentLength, startState, endState,
+                                      endProbability, randomVariable, lineage, out, pathWork, pathTerms) == false)
+        Msg::error("No substitution history leads from state " + std::to_string(startState) + " to state " + std::to_string(endState) + " in TKF91 stochastic mapping");
+}
+
+/* Draw the substitutions on a stretch of branch of length segmentLength,
+   given the state at its start and the state at its end, for the rate
+   matrix q (n * n, by rows) run at the given rate. Returns false if the end
+   state cannot be reached from the start state.
+
+   The method is uniformization (Jensen 1953; for histories given both
+   ends, Hobolth and Stone 2009, section 2.3). With mu the largest rate of
+   leaving a state, the process is a chain with transition matrix
+   R = I + Q/mu that makes its moves at the times of a Poisson process of
+   rate mu. Some of those moves leave the state as it is. Then
+
+       p(a -> g in time T) = sum_k Poisson(k; mu T) (R^k)_ag
+
+   and a history is drawn in three steps:
+
+     1. the number of moves k, with probability in proportion to its term
+        in the sum;
+     2. the times of the moves, k uniform draws on the stretch, in order;
+     3. the states, one after the other: from state x at move i, the next
+        state is c with probability in proportion to R_xc (R^(k-i))_cg.
+
+   Moves that leave the state as it is are not written to out. Nothing is
+   rejected, so the cost does not depend on how improbable the end state
+   is. (Simulating forward until the history happens to end in the right
+   state, which this replaces, needs about 1/p tries.)
+
+   endProbability is p(a -> g in time T), which the caller has. It lets
+   step 1 stop at the first k at which the running sum reaches the drawn
+   point, which is k = 0 for most stretches. If it is a little larger than
+   the sum (it may have been computed for a branch length that differs in
+   the tenth decimal place), the sum itself is used.
+
+   work and terms are scratch space. */
+bool TKF91StochasticMapping::sampleEndpointConditionedPath(const double* q, size_t n, double rate, double segmentLength, int startState, int endState,
+                                                           double endProbability, RandomVariable* rng, int lineage, std::vector<MappedEvent>& out,
+                                                           std::vector<double>& work, std::vector<double>& terms) {
+
+    out.clear();
+    const size_t a = (size_t)startState, g = (size_t)endState;
+
+    // mu, and the expected number of moves
+    double mu = 0.0;
+    for (size_t i=0; i<n; i++)
         {
-        if (simulateForward(segmentLength, startState, lineage, out) == endState)
-            return;
+        if (-q[i * n + i] > mu)
+            mu = -q[i * n + i];
         }
-    Msg::error("Endpoint-conditioned substitution sampling failed to converge in TKF91 stochastic mapping");
+    const double expectedMoves = mu * rate * segmentLength;
+    if (!(expectedMoves > 0.0) || std::isinf(expectedMoves))
+        return (a == g);        // nothing can happen on this stretch
+
+    // 1. the number of moves. work holds the vectors w_k = R^k e_g, so that
+    //    (R^k)_ag = w_k[a].
+    const size_t maxMoves = (size_t)(expectedMoves + 12.0 * std::sqrt(expectedMoves) + 40.0);
+    const double u = rng->uniformRv();
+    const double target = u * endProbability;
+    const double logExpected = std::log(expectedMoves);
+    double logPoisson = -expectedMoves;
+    double sum = 0.0;
+    bool found = false;
+    size_t numMoves = 0;
+    terms.clear();
+    if (work.size() < n)
+        work.resize(n);
+    for (size_t c=0; c<n; c++)
+        work[c] = 0.0;
+    work[g] = 1.0;
+    for (size_t k=0; k<=maxMoves; k++)
+        {
+        if (k > 0)
+            {
+            // w_k = R w_(k-1) = w_(k-1) + Q w_(k-1) / mu
+            if (work.size() < (k + 1) * n)
+                work.resize((k + 1) * n);
+            const double* prev = work.data() + (k - 1) * n;
+            double* next = work.data() + k * n;
+            for (size_t x=0; x<n; x++)
+                {
+                const double* row = q + x * n;
+                double dot = 0.0;
+                for (size_t c=0; c<n; c++)
+                    dot += row[c] * prev[c];
+                const double value = prev[x] + dot / mu;
+                next[x] = (value > 0.0) ? value : 0.0;
+                }
+            logPoisson += logExpected - std::log((double)k);
+            }
+        const double term = std::exp(logPoisson) * work[k * n + a];
+        terms.push_back(term);
+        sum += term;
+        if (sum > 0.0 && endProbability > 0.0 && sum >= target)
+            {
+            numMoves = k;
+            found = true;
+            break;
+            }
+        }
+    if (found == false)
+        {
+        // endProbability was more than the sum: draw from the terms themselves
+        if (!(sum > 0.0))
+            return false;
+        const double target2 = u * sum;
+        double acc = 0.0;
+        for (size_t k=0; k<terms.size(); k++)
+            {
+            acc += terms[k];
+            if (terms[k] > 0.0)
+                numMoves = k;       // the last term that is possible, if rounding leaves acc short
+            if (terms[k] > 0.0 && acc >= target2)
+                break;
+            }
+        }
+    if (numMoves == 0)
+        return true;
+
+    // 2. the times of the moves
+    terms.resize(numMoves);
+    for (size_t i=0; i<numMoves; i++)
+        terms[i] = rng->uniformRv() * segmentLength;
+    std::sort(terms.begin(), terms.end());
+
+    // 3. the states
+    size_t cur = a;
+    for (size_t i=1; i<=numMoves; i++)
+        {
+        const double* w = work.data() + (numMoves - i) * n;
+        const double* row = q + cur * n;
+        double norm = 0.0;
+        for (size_t c=0; c<n; c++)
+            {
+            const double r = ((c == cur) ? 1.0 : 0.0) + row[c] / mu;
+            if (r > 0.0)
+                norm += r * w[c];
+            }
+        if (!(norm > 0.0))
+            return false;
+        const double v = rng->uniformRv() * norm;
+        double acc = 0.0;
+        size_t nxt = n;
+        size_t lastPossible = n;
+        for (size_t c=0; c<n; c++)
+            {
+            const double r = ((c == cur) ? 1.0 : 0.0) + row[c] / mu;
+            const double weight = (r > 0.0) ? r * w[c] : 0.0;
+            if (weight > 0.0)
+                lastPossible = c;
+            acc += weight;
+            if (weight > 0.0 && acc >= v)
+                {
+                nxt = c;
+                break;
+                }
+            }
+        if (nxt == n)
+            nxt = lastPossible;
+        if (nxt != cur)
+            {
+            MappedEvent e;
+            e.kind      = MappedEvent::Substitution;
+            e.time      = terms[i - 1];
+            e.lineage   = lineage;
+            e.fromState = (int)cur;
+            e.toState   = (int)nxt;
+            out.push_back(e);
+            cur = nxt;
+            }
+        }
+    return (cur == g);
 }
 
 int TKF91StochasticMapping::drawFreeEndSubstitutions(double segmentLength, int startState, int lineage, std::vector<MappedEvent>& out) {

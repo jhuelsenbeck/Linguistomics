@@ -5,7 +5,7 @@ from the `TongueTwister2` folder with
 
     make test
 
-This builds `Tests/tt2tests` and runs thirteen tests. Each prints `PASS` or
+This builds `Tests/tt2tests` and runs fourteen tests. Each prints `PASS` or
 `FAIL`, and `make` stops at the first failure. Once the program is built,
 the tests take about three minutes; the test of the topology move and the
 test of the gamma shape parameter take most of that.
@@ -76,6 +76,7 @@ no reference values.
 | `gammashape` | The rates of the categories are those of the Python version, and they have mean one over the range of the shape parameter. The move on the shape parameter and the draw from the prior, with the prior alone as the target, give the mean, the variance and one quantile of the prior. With the data and everything else held fixed, the move gives the posterior mean of the shape parameter found by numerical integration, and the likelihood carried along by the chain agrees with the likelihood computed from nothing |
 | `tiprobs` | The transition probabilities from the eigen system of the rate matrix: against the values computed with 80 digits; the decomposition from LAPACK against the Jacobi method, for 84 states; against the Pade method, the closed form for equal exchangeabilities, P(s) P(t) = P(s + t), detailed balance and the row sums, for 84 states; that the eigen system is not used when the frequencies are very unequal or when it is switched off, and that it is restored with the rate matrix |
 | `generalmodel` | With the gtr model on the four-taxon case, the likelihood of every word is the same (to 1e-9) with the transition probabilities from the eigen system and by the Pade method, for ten draws of the frequencies and exchangeabilities |
+| `paths` | The substitutions the stochastic mapper puts on a branch when the states at both ends are known. For a rate matrix with five states, one of them rare, and seven cases (short and long branches, a rate other than one, an end state of probability 2e-7), the mean time in each state, the mean number of substitutions of each kind and the fraction of histories with no substitution agree with their exact values; every history starts and ends in the given states |
 
 The `alignment` test reports the total variation distance between the
 observed frequencies and the exact distribution. A correct sampler gives
@@ -145,6 +146,24 @@ The Pade method is still there. The program uses it
 
 At the end of a run the program prints how many matrices came from the
 eigen system and how many from the Pade method.
+
+## Substitutions in the stochastic mapper
+
+When a link is present at both ends of a branch, the mapper knows the
+state at each end and draws the substitutions between them. It used to
+simulate the process forward from the first state until the history
+happened to end in the second, with at most a million tries. With the
+gtr and custom models a change to a rare segment on a short branch has a
+probability near 1e-7, and the program stopped with "Endpoint-conditioned
+substitution sampling failed to converge".
+
+It now draws the history directly, by uniformization
+(`TKF91StochasticMapping::sampleEndpointConditionedPath`; the method is
+described there). Nothing is rejected. This is used for all the models.
+
+A run with mapping on draws different random numbers than before, so its
+output for a given seed is not what the earlier program wrote. With
+`--map-freq 0` it is.
 
 ## Gamma-distributed substitution rates
 
