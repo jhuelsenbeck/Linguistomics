@@ -12,6 +12,7 @@
 #include "ParameterFrequencies.hpp"
 #include "ParameterIndelRates.hpp"
 #include "ParameterTree.hpp"
+#include "TKF91BranchFactors.hpp"
 #include "TransitionProbabilitiesGpu.hpp"
 #include "Tree.hpp"
 
@@ -112,24 +113,34 @@ void LikelihoodCalculator::initializeTopology(void) {
                        " has an ancestor that is not in the traversal; the tree passed to the "
                        "TKF91 calculator is not a single connected tree");
 
-        poIsLeaf[i] = (p->getIsLeaf() == true) ? 1 : 0;
-
-        if (poIsLeaf[i])
+        // A tip has a row in the alignment. The tree is rooted at a tip (see
+        // Tree.hpp), so one tip, the root, also has a descendant: the root
+        // sequence is observed. Here a "leaf" is a node with no descendants.
+        const size_t numDescendants = p->numDescendants();
+        if (p->getIsLeaf() == true)
             {
             numLeaves++;
             poSeqRow[i] = p->getIndex();
             }
-        else
+        poIsLeaf[i] = (numDescendants == 0) ? 1 : 0;
+
+        if (p->getIsLeaf() == true && numDescendants == 1 && p->getAncestor() == nullptr)
+            {
+            // the root tip: one descendant, held as the left one
+            poLeft[i] = position[p->getDescendant(0)];
+            }
+        else if (p->getIsLeaf() == false && numDescendants == 2)
             {
             // children precede their parent in post-order, so they are already placed
-            Node* lft = p->getDescendant(0);
-            Node* rht = p->getDescendant(1);
-            if (lft == nullptr || rht == nullptr)
-                Msg::error("Interior node at post-order position " + std::to_string(i) +
-                           " has " + std::to_string(p->numDescendants()) +
-                           " descendants; the TKF91 calculator expects a rooted binary tree");
-            poLeft[i] = position[lft];
-            poRight[i] = position[rht];
+            poLeft[i] = position[p->getDescendant(0)];
+            poRight[i] = position[p->getDescendant(1)];
+            }
+        else if (!(p->getIsLeaf() == true && numDescendants == 0))
+            {
+            Msg::error("Node at post-order position " + std::to_string(i) +
+                       " has " + std::to_string(numDescendants) +
+                       " descendants; the TKF91 calculator expects a tree rooted at a tip, "
+                       "in which every interior node has two descendants");
             }
 
         uint64_t m = ((uint64_t)1 << i);
@@ -161,10 +172,13 @@ void LikelihoodCalculator::initializeTopology(void) {
                    " rows (post-order length " + std::to_string(numNodes) +
                    ", Tree::getNumNodes() " + std::to_string(tree->getNumNodes()) + ")");
 
+    if (poSeqRow[numNodes-1] < 0)
+        Msg::error("The tree passed to the TKF91 calculator is not rooted at a tip");
+
     std::vector<int> seen(numTaxa, 0);
     for (size_t i=0; i<numNodes; i++)
         {
-        if (poIsLeaf[i] == 0)
+        if (postOrder[i]->getIsLeaf() == false)
             continue;
         const int row = poSeqRow[i];
         if (row < 0 || (size_t)row >= numTaxa)
@@ -233,29 +247,22 @@ void LikelihoodCalculator::setBirthDeathProbabilities(void) {
     for (size_t i=0; i<numNodes; i++)
         {
         Node* p = poNode[i];
-        const double v = p->getBranchLength();
+        // Root: tau = infinity by the stationarity assumption, so beta -> 1/mu,
+        // giving B = lambda/mu, E = 1 and H = N = 0. The formulas, written so
+        // that they keep their digits on short branches and when lambda is
+        // close to mu, are in TKF91BranchFactors.hpp.
+        TKF91::BranchFactors f;
         if (p->getAncestor() == nullptr)
-            {
-            // Root: tau = infinity by the stationarity assumption, so beta -> 1/mu,
-            // giving B = lambda/mu, E = 1 and H = N = 0.
-            tkf91Probs.beta[i] = 1.0 / mu;
-            tkf91Probs.homologousProbability[i] = 0.0;
-            }
+            f = TKF91::rootFactors(lambda, mu);
         else
-            {
-            const double expPart = std::exp((lambda - mu) * v);
-            tkf91Probs.beta[i] = (1.0 - expPart) / (mu - lambda * expPart);
-            tkf91Probs.homologousProbability[i] = std::exp(-mu * v) * (1.0 - lambda * tkf91Probs.beta[i]);
-            }
-        tkf91Probs.birthProbability[i]      = lambda * tkf91Probs.beta[i];
-        tkf91Probs.extinctionProbability[i] = mu * tkf91Probs.beta[i];
-        // N = (1 - e^{-mu t} - mu beta)(1 - lambda beta), written here as
-        // (1 - mu beta)(1 - B) - H, which is the same expression rearranged.
-        tkf91Probs.nonHomologousProbability[i] = (1.0 - mu * tkf91Probs.beta[i]) *
-                                                 (1.0 - tkf91Probs.birthProbability[i]) -
-                                                 tkf91Probs.homologousProbability[i];
+            f = TKF91::branchFactors(lambda, mu, p->getBranchLength());
+        tkf91Probs.beta[i]                     = f.beta;
+        tkf91Probs.birthProbability[i]         = f.birth;
+        tkf91Probs.extinctionProbability[i]    = f.extinction;
+        tkf91Probs.homologousProbability[i]    = f.homologous;
+        tkf91Probs.nonHomologousProbability[i] = f.nonHomologous;
         // the immortal link prefactor of Theorem 1 runs over all nodes, root included
-        tkf91Probs.immortalProbability *= (1.0 - tkf91Probs.birthProbability[i]);
+        tkf91Probs.immortalProbability *= f.oneMinusBirth;
         }
 }
 
@@ -278,7 +285,7 @@ void LikelihoodCalculator::setStationaryFrequencies(void) {
 }
 
 /* Turn the fixed alignment into one emission bitmask per column. Bits are
-   post-order positions of the emitting leaves. */
+   post-order positions of the emitting tips (the root tip included). */
 void LikelihoodCalculator::buildColumns(void) {
 
     columnEmit.assign(numSegments, 0);
@@ -288,7 +295,7 @@ void LikelihoodCalculator::buildColumns(void) {
         uint64_t emit = 0;
         for (size_t i=0; i<numNodes; i++)
             {
-            if (poIsLeaf[i] == 0)
+            if (poSeqRow[i] < 0)
                 continue;
             const size_t charState = (size_t)(*alignment)(poSeqRow[i], segment);
             if (charState == numStates)
@@ -322,6 +329,11 @@ void LikelihoodCalculator::enumerateAlivePatterns(int r, uint64_t emitMask, std:
         return;
         }
 
+    // The root is a tip with a descendant. Its sequence is observed, so a
+    // link is alive there exactly when the column has a residue there.
+    if (poSeqRow[r] >= 0 && ((emitMask >> r) & 1) == 0)
+        return;
+
     std::vector<uint64_t> lftOptions;
     std::vector<uint64_t> rhtOptions;
 
@@ -330,6 +342,12 @@ void LikelihoodCalculator::enumerateAlivePatterns(int r, uint64_t emitMask, std:
         const int c = (pass == 0) ? poLeft[r] : poRight[r];
         std::vector<uint64_t>& options = (pass == 0) ? lftOptions : rhtOptions;
         options.clear();
+
+        if (c < 0)
+            {
+            options.push_back(0);               // the root tip has one descendant only
+            continue;
+            }
 
         const uint64_t needed = emitMask & poSubtree[c];
         if (needed == 0)
@@ -369,21 +387,28 @@ double LikelihoodCalculator::patternWeight(int r, uint64_t aliveMask, size_t col
 
         double* const fi = fWork.data() + i * n;
 
-        if (poIsLeaf[i])
+        if (poSeqRow[i] >= 0)
             {
-            // f(leaf)[alpha] = 1 for the observed character, 0 otherwise
+            // f(tip)[alpha] = 1 for the observed character, 0 otherwise. For
+            // the root tip this is then multiplied by the factor of its
+            // descendant, below.
             std::memset(fi, 0, n * sizeof(double));
             const size_t charState = (size_t)(*alignment)(poSeqRow[i], column);
             fi[charState] = 1.0;
-            continue;
+            if (poIsLeaf[i])
+                continue;
             }
-
-        for (size_t a=0; a<n; a++)
-            fi[a] = 1.0;
+        else
+            {
+            for (size_t a=0; a<n; a++)
+                fi[a] = 1.0;
+            }
 
         for (int pass=0; pass<2; pass++)
             {
             const int c = (pass == 0) ? poLeft[i] : poRight[i];
+            if (c < 0)
+                continue;                       // the root tip has one descendant only
 
             if (((aliveMask >> c) & 1) == 0)
                 {

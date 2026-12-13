@@ -101,20 +101,28 @@ Tree::Tree(RandomVariable* rng, std::string newickString, std::vector<std::strin
     // check that we have a single outgroup specified
     if (numOutgroups != 1)
         Msg::error("Expected one outgroup language");
+    if (numTaxa < 2)
+        Msg::error("Expected at least two taxa in the tree");
         
-    // initialize down pass sequence
-    initializeDownPassSequence();
-
-    // reindex interior nodes
-    int intIdx = (int)numTaxa;
-    for (Node* p : postOrder)
+    // The Newick string describes a rooted tree in which every interior
+    // node, the root included, has two descendants.
+    for (Node* p : nodes)
         {
-        if (p->getIsLeaf() == false)
-            p->setIndex(intIdx++);
+        if (p->getIsLeaf() == false && p->numDescendants() != 2)
+            Msg::error("Expecting two descendants for every interior node of the tree");
         }
         
-    // initialize branch lengths from exponential(lambda) distribution
-    // first, initialize all branch lengths, except the root node
+    // Root the tree at the outgroup tip. The root of the Newick string is
+    // taken out of the tree: the two branches that met there become one.
+    rerootAtLeaf( getLeafIndexed((size_t)outgroupIdx) );
+    removeUnconnectedNodes();
+        
+    // initialize down pass sequence (this also orders the descendants of
+    // every node and indexes the interior nodes)
+    initializeDownPassSequence();
+        
+    // initialize branch lengths from exponential(lambda) distribution;
+    // every node but the root holds the length of the branch above it
     for (Node* p : postOrder)
         {
         if (p != root)
@@ -128,21 +136,6 @@ Tree::Tree(RandomVariable* rng, std::string newickString, std::vector<std::strin
         else
             p->setBranchLength(0.0);
         }
-        
-    // The lengths of the two branches emminating from the root are not
-    // identificable. Only their sum can be estimated. Here, I use the 
-    // convention that the length of the branch leading to the outgroup
-    // taxon is 0.0 in length. The other branch, then, is identifiable.
-    if (root->numDescendants() != 2)
-        Msg::error("Expecting two descendants of the root node");
-    Node* d0 = root->getDescendant(0);
-    Node* d1 = root->getDescendant(1);
-    if (d0->getIsOutgroup() == true)
-        d0->setBranchLength(0.0);
-    else if (d1->getIsOutgroup() == true)
-        d1->setBranchLength(0.0);
-    else 
-        Msg::error("Expected one descendant of the root to be the outgroup");
 }
 
 Tree::~Tree(void) {
@@ -247,6 +240,10 @@ Node* Tree::getLeafNamed(const char* n) {
 
 void Tree::initializeDownPassSequence(void) {
 
+    // put the descendants of every node in their standard order first, so
+    // that the post-order sequence depends only on the topology and the root
+    orderDescendants(root);
+
     postOrder.clear();
     passDown(root);
     int idx = (int)numTaxa;
@@ -257,12 +254,38 @@ void Tree::initializeDownPassSequence(void) {
         }
 }
 
+/* Put the two descendants of every interior node at or below p in their
+   standard order: the first descendant is the one with the smaller leaf
+   index below it. Returns the smallest leaf index at or below p. */
+int Tree::orderDescendants(Node* p) {
+
+    int smallest = (p->getIsLeaf() == true) ? p->getIndex() : -1;
+    int smallestBelow[2] = { -1, -1 };
+    size_t nd = p->numDescendants();
+    for (size_t i=0; i<nd; i++)
+        {
+        smallestBelow[i] = orderDescendants( p->getDescendant(i) );
+        if (smallest < 0 || smallestBelow[i] < smallest)
+            smallest = smallestBelow[i];
+        }
+    if (nd == 2 && smallestBelow[0] > smallestBelow[1])
+        p->swapDescendants();
+    return smallest;
+}
+
 bool Tree::isBinary(void) {
 
+    // the root is a tip with one descendant (none in a tree of one taxon);
+    // every other node has no descendants or two
     for (Node* p : postOrder)
         {
         size_t nd = p->numDescendants();
-        if (!(nd == 0 || nd == 2))
+        if (p == root)
+            {
+            if (nd > 1)
+                return false;
+            }
+        else if (!(nd == 0 || nd == 2))
             return false;
         }
     return true;
@@ -272,8 +295,6 @@ void Tree::listNodes(Node* p, size_t indent) {
 
     if (p != nullptr)
         {
-        p->orderDescendantsByOffset();
-        
         std::cout << "  ";
         for (size_t i=0; i<indent; i++)
             std::cout << " ";
@@ -406,6 +427,97 @@ void Tree::print(std::string header) {
 
     std::cout << header << std::endl;
     print();
+}
+
+/* Take out of the node list every node that is not connected to the root,
+   return it to the node factory, and renumber the offsets of the rest. */
+void Tree::removeUnconnectedNodes(void) {
+
+    setAllFlags(false);
+    std::vector<Node*> stack;
+    stack.push_back(root);
+    while (stack.empty() == false)
+        {
+        Node* p = stack.back();
+        stack.pop_back();
+        p->setFlag(true);
+        for (size_t i=0; i<p->numDescendants(); i++)
+            stack.push_back( p->getDescendant(i) );
+        }
+        
+    NodeFactory& nf = NodeFactory::nodeFactory();
+    std::vector<Node*> connected;
+    for (Node* p : nodes)
+        {
+        if (p->getFlag() == true)
+            {
+            p->setOffset( (int)connected.size() );
+            connected.push_back(p);
+            }
+        else
+            nf.returnToPool(p);
+        }
+    nodes = connected;
+    setAllFlags(false);
+}
+
+/* Root the tree at the tip newRoot. The topology and the branch lengths of
+   the unrooted tree do not change. Along the path from the new root to the
+   old one, every branch changes direction, so its length moves to the node
+   at its other end.
+
+   If the old root was a tip, it becomes an ordinary tip. If it was an
+   interior node with two descendants (as in a tree just read from a Newick
+   string), it is left with one descendant; it is then taken out of the
+   tree and its two branches become one. The node itself stays in the node
+   list, unconnected. The caller must call initializeDownPassSequence()
+   afterwards. */
+void Tree::rerootAtLeaf(Node* newRoot) {
+
+    if (newRoot == nullptr || newRoot->getIsLeaf() == false)
+        Msg::error("Can only root the tree at a tip");
+    if (newRoot == root)
+        return;
+        
+    // the path from the new root up to the old root
+    std::vector<Node*> path;
+    for (Node* q = newRoot; q != nullptr; q = q->getAncestor())
+        path.push_back(q);
+    Node* oldRoot = path.back();
+    if (oldRoot != root)
+        Msg::error("The tip to root the tree at is not connected to the root");
+        
+    // the length of the branch between path[i] and path[i+1]
+    std::vector<double> lengths(path.size()-1);
+    for (size_t i=0; i+1<path.size(); i++)
+        lengths[i] = path[i]->getBranchLength();
+        
+    // reverse the direction of every branch on the path
+    for (size_t i=0; i+1<path.size(); i++)
+        path[i+1]->removeDescendant(path[i]);
+    for (size_t i=0; i+1<path.size(); i++)
+        {
+        path[i]->addDescendant(path[i+1]);
+        path[i+1]->setAncestor(path[i]);
+        path[i+1]->setBranchLength(lengths[i]);
+        }
+    newRoot->setAncestor(nullptr);
+    newRoot->setBranchLength(0.0);
+    root = newRoot;
+    
+    // an interior node with one descendant is not part of the tree
+    if (oldRoot->getIsLeaf() == false && oldRoot->numDescendants() == 1)
+        {
+        Node* d = oldRoot->getDescendant(0);
+        Node* a = oldRoot->getAncestor();
+        a->removeDescendant(oldRoot);
+        a->addDescendant(d);
+        d->setAncestor(a);
+        d->setBranchLength( d->getBranchLength() + oldRoot->getBranchLength() );
+        oldRoot->removeDescendants();
+        oldRoot->setAncestor(nullptr);
+        oldRoot->setBranchLength(0.0);
+        }
 }
 
 void Tree::setAllFlags(bool tf) {

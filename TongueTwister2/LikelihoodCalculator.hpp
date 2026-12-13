@@ -95,8 +95,8 @@ class LikelihoodCalculator : public LikelihoodTask {
         std::vector<Node*>              poNode;
         std::vector<int>                poLeft;          // -1 when absent
         std::vector<int>                poRight;
-        std::vector<int>                poSeqRow;        // alignment row for a leaf, -1 otherwise
-        std::vector<char>               poIsLeaf;
+        std::vector<int>                poSeqRow;        // alignment row for a tip (the root tip included), -1 otherwise
+        std::vector<char>               poIsLeaf;        // 1 for a node with no descendants
         std::vector<size_t>             poSubtreeSize;
         std::vector<uint64_t>           poSubtree;       // bitmask of subtree(n)
         std::vector<uint64_t>           poDisjointLower; // disjoint from n and ordered below it

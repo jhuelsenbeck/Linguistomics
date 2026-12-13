@@ -3,16 +3,12 @@
 #include "Model.hpp"
 #include "Msg.hpp"
 #include "ParameterAlignment.hpp"
-#include "ParameterIndelRates.hpp"
 
 
 
 ParameterAlignment::ParameterAlignment(Model* m, RandomVariable* r, std::string n) : 
-    Parameter(m, r, n), indelRates(nullptr), cognateIndex(SIZE_MAX) {
+    Parameter(m, r, n), cognateIndex(SIZE_MAX) {
 
-    indelRates = modelPtr->findParameter<ParameterIndelRates>();
-    if (indelRates == nullptr)
-        Msg::error("Could not find insertion/deletion parameter when instantiating alignment");
 }
 
 ParameterAlignment::~ParameterAlignment(void) {
@@ -182,14 +178,13 @@ void ParameterAlignment::keep(void) {
     (*alignment[1]) = (*alignment[0]);
 }
 
+/* The alignment has no prior term of its own. The TKF91 likelihood is the
+   joint probability of the sequences and their alignment, given the tree and
+   the insertion and deletion rates, so it already accounts for the number of
+   columns. */
 double ParameterAlignment::lnPriorProbability(void) {
 
-    int len = static_cast<int>(alignment[0]->getNumSegments());
-    double lambda = indelRates->getInsertionRate();
-    double mu = indelRates->getDeletionRate();
-    double prob = lambda / mu;
-    double lnP = (len-1) * log(prob) + log(1.0-prob);
-    return lnP;
+    return 0.0;
 }
 
 size_t ParameterAlignment::longestNameLength(void) {

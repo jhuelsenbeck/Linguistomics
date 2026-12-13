@@ -225,30 +225,40 @@ double ParameterTree::lnPriorProbability(void) {
     Tree* t = fullTree.trees[0];
     Node* r = t->getRoot();
     
-    // root branch probability
-    double rootV = 0.0;
-    for (size_t i=0; i<r->numDescendants(); i++)
-        {
-        Node* d = r->getDescendant(i);
-        rootV += d->getBranchLength();
-        }
-    double lnP = Probability::Exponential::lnPdf(brlenLambda, rootV) - lnProbLessMax;
-    
-    // now deal with all of the non-root branches
+    // Every node but the root holds the length of one branch of the tree,
+    // and every branch has the same truncated exponential prior.
+    double lnP = 0.0;
     const std::vector<Node*>& dp = t->getPostOrder();
     for (Node* p : dp)
         {
         if (p != r)
-            {
-            if (p->getAncestor() != r)
-                lnP += Probability::Exponential::lnPdf(brlenLambda, p->getBranchLength()) - lnProbLessMax;
-            }
+            lnP += Probability::Exponential::lnPdf(brlenLambda, p->getBranchLength()) - lnProbLessMax;
         }
         
     return lnP;
 }
 
+/* Turn t, a copy of the full tree, into the tree for the taxa in taxonMask.
+   The subtree is rooted at its taxon with the smallest index, like every
+   tree (see Tree.hpp). Taxa that are not in the mask are removed, and an
+   interior node left with one descendant is taken out, its branch added
+   to the branch of that descendant. */
 void ParameterTree::makeSubtree(Tree& t, const unsigned& taxonMask) {
+
+    // 0. root the tree at the first taxon of the subtree
+    Node* firstLeaf = nullptr;
+    for (size_t i=0; i<canonicalTaxonList.size(); i++)
+        {
+        if (BitMask::isSet(taxonMask, i) == true)
+            {
+            firstLeaf = t.getLeafIndexed(i);
+            break;
+            }
+        }
+    if (firstLeaf == nullptr)
+        Msg::error("Could not find the first taxon of the subtree");
+    t.rerootAtLeaf(firstLeaf);
+    t.initializeDownPassSequence();
 
     // 1. mark all nodes that are part of the subtree
     t.setAllFlags(false);
@@ -284,10 +294,11 @@ void ParameterTree::makeSubtree(Tree& t, const unsigned& taxonMask) {
             }
         }
         
-    // 3. remove superfluous nodes from the tree
+    // 3. remove superfluous nodes from the tree: an interior node with one
+    //    descendant left. (The root is a tip, and keeps its one descendant.)
     for (Node* p : dpseq1)
         {
-        if (p->getFlag() == true)
+        if (p->getFlag() == true && p->getIsLeaf() == false)
             {
             if (p->numDescendants() == 1)
                 {
@@ -295,20 +306,12 @@ void ParameterTree::makeSubtree(Tree& t, const unsigned& taxonMask) {
                 if (d == nullptr)
                     Msg::error("Could not find first descendant");
                 Node* a = p->getAncestor();
-                if (a != nullptr)
-                    {
-                    d->setAncestor(a);
-                    a->removeDescendant(p);
-                    a->addDescendant(d);
-                    d->setBranchLength( d->getBranchLength() + p->getBranchLength() );
-                    }
-                else
-                    {
-                    d->setAncestor(nullptr);
-                    d->setBranchLength(0.0);
-                    if (p == t.getRoot())
-                        t.setRoot(d);
-                    }
+                if (a == nullptr)
+                    Msg::error("Found an interior node without an ancestor when pruning taxa");
+                d->setAncestor(a);
+                a->removeDescendant(p);
+                a->addDescendant(d);
+                d->setBranchLength( d->getBranchLength() + p->getBranchLength() );
                 p->removeDescendants();
                 p->setAncestor(nullptr);
                 }

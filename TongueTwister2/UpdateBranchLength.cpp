@@ -38,12 +38,13 @@ double UpdateBranchLength::update(void) {
     Tree* t = myParm->getTree();
     double tuning = updateInfo[0].tuningParameter;
     
-    // pick a branch at random (not the root)
+    // pick a branch at random: every node but the root holds the length
+    // of one branch (the tree is rooted at a tip, see Tree.hpp)
     const std::vector<Node*>& dp = t->getPostOrder();
     Node* p = nullptr;
     do {
         p = dp[static_cast<int>(rng->uniformRv() * dp.size())];
-        } while (p == t->getRoot() || p->getIsOutgroup() == true);
+        } while (p == t->getRoot());
             
     // propose a valid branch length using rejection
     double oldV = p->getBranchLength();
@@ -79,12 +80,13 @@ double UpdateBranchLength::updateFromPrior(void) {
 
     Tree* t = myParm->getTree();
     
-    // pick a branch at random (not the root)
+    // pick a branch at random: every node but the root holds the length
+    // of one branch (the tree is rooted at a tip, see Tree.hpp)
     const std::vector<Node*>& dp = t->getPostOrder();
     Node* p = nullptr;
     do {
         p = dp[static_cast<int>(rng->uniformRv() * dp.size())];
-        } while (p == t->getRoot() || p->getIsOutgroup() == true);
+        } while (p == t->getRoot());
             
     // pick a branch length from the truncated exponential prior
     double lambda = myParm->getBrlenLambda();
@@ -101,5 +103,9 @@ double UpdateBranchLength::updateFromPrior(void) {
     setDependants();
     changedBranchLength = newV;  // store for UpdateManager
     
-    return exp(-lambda * (oldV - newV));
+    // log of the proposal ratio q(old)/q(new) for a draw from the prior. The
+    // truncation constant is the same in both directions and cancels. This
+    // term is the negative of the log prior ratio, so the acceptance
+    // probability depends only on the (powered) likelihood ratio.
+    return -lambda * (oldV - newV);
 }

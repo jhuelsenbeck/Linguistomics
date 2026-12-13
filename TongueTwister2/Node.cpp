@@ -73,19 +73,6 @@ Node* Node::getSisterNode(void) const {
     return nullptr;
 }
 
-void Node::orderDescendantsByOffset(void) {
-
-    if (left != nullptr && right != nullptr)
-        {
-        if (left->offset > right->offset)
-            {
-            Node* temp = left;
-            left = right;
-            right = temp;
-            }
-        }
-}
-
 void Node::print(void) const {
 
     std::cout << "Node (" << this << ")" << std::endl;
@@ -129,4 +116,16 @@ void Node::removeDescendants(void) {
 
     left = nullptr;
     right = nullptr;
+}
+
+/* Exchange the first and the second descendant. Only Tree calls this, when
+   it puts the descendants of every node in their standard order. */
+void Node::swapDescendants(void) {
+
+    if (left != nullptr && right != nullptr)
+        {
+        Node* temp = left;
+        left = right;
+        right = temp;
+        }
 }

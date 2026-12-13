@@ -368,16 +368,41 @@ void McmcOutput::writeConfigurationFile(void) {
     fclose(configFile);
 }
 
+/* Write the tree as an unrooted Newick string. The tree is rooted at a tip
+   (see Tree.hpp). That tip is written first, with the length of the branch
+   that joins it to the rest of the tree, followed by the descendants of
+   the node at the other end of that branch: (root:v,X,Y); */
 void McmcOutput::writeNewick(FILE* f, Tree* t) {
 
     Node* root = t->getRoot();
-    writeNewickNode(f, root, root);
-    fprintf(f, ";");
+    if (root->numDescendants() != 1)
+        {
+        // a tree of one taxon
+        fprintf(f, "(%d);", root->getIndex()+1);
+        return;
+        }
+        
+    Node* d = root->getDescendant(0);
+    fprintf(f, "(%d:%.6f", root->getIndex()+1, d->getBranchLength());
+    if (d->numDescendants() == 0)
+        {
+        // a tree of two taxa: the one branch is written with the root tip
+        fprintf(f, ",%d:%.6f", d->getIndex()+1, 0.0);
+        }
+    else
+        {
+        for (size_t i=0; i<d->numDescendants(); i++)
+            {
+            fprintf(f, ",");
+            writeNewickNode(f, d->getDescendant(i), root);
+            }
+        }
+    fprintf(f, ");");
 }
 
 void McmcOutput::writeNewickNode(FILE* f, Node* p, Node* root) {
 
-    if (p->getIsLeaf())
+    if (p->numDescendants() == 0)
         {
         //fprintf(f, "%s:%.6f", p->getName(), p->getBranchLength());
         fprintf(f, "%d:%.6f", p->getIndex()+1, p->getBranchLength());

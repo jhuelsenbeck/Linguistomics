@@ -129,6 +129,7 @@ CORE_SRCS = \
     Stone.cpp \
     Subset.cpp \
     Threads.cpp \
+    TKF91StochasticMapping.cpp \
     TransitionMatrixMap.cpp \
     TransitionProbabilitiesCpu.cpp \
     TransitionProbabilityCalculator.cpp \
@@ -199,7 +200,7 @@ $(TARGET): $(OBJS)
 
 # Clean
 clean:
-	rm -f $(OBJS)
+	rm -f $(OBJS) $(TEST_OBJ) $(TEST_TARGET)
 	@echo "Cleaned build artifacts"
 
 # Build info
@@ -228,7 +229,8 @@ Container.o: Container.cpp Container.hpp
 MathCache.o: MathCache.cpp MathCache.hpp Container.hpp
 
 # Files that depend on MathCache.hpp
-LikelihoodCalculator.o: LikelihoodCalculator.cpp LikelihoodCalculator.hpp MathCache.hpp
+LikelihoodCalculator.o: LikelihoodCalculator.cpp LikelihoodCalculator.hpp MathCache.hpp TKF91BranchFactors.hpp
+TKF91StochasticMapping.o: TKF91StochasticMapping.cpp TKF91StochasticMapping.hpp TKF91BranchFactors.hpp
 TransitionProbabilityCalculator.o: TransitionProbabilityCalculator.cpp TransitionProbabilityCalculator.hpp
 
 # Files that depend on Threads.hpp
@@ -247,6 +249,38 @@ endif
 TransitionProbabilitiesCpu.o: TransitionProbabilitiesCpu.cpp TransitionProbabilitiesCpu.hpp TransitionProbabilities.hpp MatrixPool.hpp
 MatrixPool.o: MatrixPool.cpp MatrixPool.hpp Container.hpp
 TransitionMatrixMap.o: TransitionMatrixMap.cpp TransitionMatrixMap.hpp Container.hpp MatrixPool.hpp
+
+# =============================================================================
+# Tests
+# =============================================================================
+# "make test" builds Tests/tt2tests and runs the tests. Four of them use the
+# three-taxon case in Tests/toy3.json. The reference values in the two
+# *_reference.txt files come from the independent Python version,
+# Tests/tkf91_reference.py.
+# See Tests/README.md.
+
+TEST_TARGET = Tests/tt2tests
+TEST_OBJ    = Tests/tests.o
+TEST_DATA   = Tests/toy3.json Tests/toy3_reference.txt
+TEST_DATA4  = Tests/toy4.json Tests/toy4_reference.txt
+
+.PHONY: test
+
+test: $(TEST_TARGET)
+	./$(TEST_TARGET) branchfactors Tests/branch_factors_reference.txt
+	./$(TEST_TARGET) likelihood  $(TEST_DATA)
+	./$(TEST_TARGET) subtrees    $(TEST_DATA4)
+	./$(TEST_TARGET) alignment   $(TEST_DATA)
+	./$(TEST_TARGET) branchprior $(TEST_DATA)
+	./$(TEST_TARGET) indelrates  $(TEST_DATA)
+	@echo "All tests passed"
+
+# the test program is every object file of the program except main.o
+$(TEST_TARGET): $(filter-out main.o,$(OBJS)) $(TEST_OBJ)
+	$(CXX) $(CXXFLAGS) -o $@ $^ $(LDFLAGS)
+
+$(TEST_OBJ): Tests/tests.cpp TKF91BranchFactors.hpp
+	$(CXX) $(CXXFLAGS) -I. -c $< -o $@
 
 # =============================================================================
 # Development/Debug Targets

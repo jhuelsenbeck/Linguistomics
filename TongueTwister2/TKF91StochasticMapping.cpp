@@ -20,6 +20,7 @@
 #include "ParameterTree.hpp"
 #include "RandomVariable.hpp"
 #include "RateMatrix.hpp"
+#include "TKF91BranchFactors.hpp"
 #include "TKF91StochasticMapping.hpp"
 #include "TransitionProbabilitiesGpu.hpp"
 #include "Tree.hpp"
@@ -135,24 +136,31 @@ void TKF91StochasticMapping::initializeTopology(void) {
     for (size_t i=0; i<numNodes; i++)
         {
         Node* p = poNode[i];
-        poIsLeaf[i] = (p->getIsLeaf() == true) ? 1 : 0;
+        // A tip has a row in the alignment. The tree is rooted at a tip (see
+        // Tree.hpp), so one tip, the root, also has a descendant: the root
+        // sequence is observed. Here a "leaf" is a node with no descendants.
+        const size_t numDescendants = p->numDescendants();
+        poIsLeaf[i] = (numDescendants == 0) ? 1 : 0;
         poBranchLength[i] = p->getBranchLength();
         if (p->getAncestor() != nullptr)
             poParent[i] = position[p->getAncestor()];
-        if (poIsLeaf[i])
+        if (p->getIsLeaf() == true)
             {
             numLeaves++;
             poSeqRow[i] = p->getIndex();
             }
-        else
+        if (p->getIsLeaf() == true && numDescendants == 1 && p->getAncestor() == nullptr)
             {
-            Node* lft = p->getDescendant(0);
-            Node* rht = p->getDescendant(1);
-            if (lft == nullptr || rht == nullptr)
-                Msg::error("Interior node without two descendants in TKF91 stochastic mapping");
-            poLeft[i] = position[lft];
-            poRight[i] = position[rht];
+            // the root tip: one descendant, held as the left one
+            poLeft[i] = position[p->getDescendant(0)];
             }
+        else if (p->getIsLeaf() == false && numDescendants == 2)
+            {
+            poLeft[i] = position[p->getDescendant(0)];
+            poRight[i] = position[p->getDescendant(1)];
+            }
+        else if (!(p->getIsLeaf() == true && numDescendants == 0))
+            Msg::error("TKF91 stochastic mapping expects a tree rooted at a tip, in which every interior node has two descendants");
         uint64_t m = ((uint64_t)1 << i);
         size_t sz = 1;
         if (poLeft[i] >= 0)
@@ -207,22 +215,18 @@ void TKF91StochasticMapping::setBirthDeathProbabilities(void) {
     for (size_t i=0; i<numNodes; i++)
         {
         Node* p = poNode[i];
-        const double v = p->getBranchLength();
+        // the formulas are in TKF91BranchFactors.hpp, shared with LikelihoodCalculator
+        TKF91::BranchFactors f;
         if (p->getAncestor() == nullptr)
-            {
-            beta[i] = 1.0 / mu;
-            homologousProbability[i] = 0.0;
-            }
+            f = TKF91::rootFactors(lambda, mu);
         else
-            {
-            const double expPart = std::exp((lambda - mu) * v);
-            beta[i] = (1.0 - expPart) / (mu - lambda * expPart);
-            homologousProbability[i] = std::exp(-mu * v) * (1.0 - lambda * beta[i]);
-            }
-        birthProbability[i]      = lambda * beta[i];
-        extinctionProbability[i] = mu * beta[i];
-        nonHomologousProbability[i] = (1.0 - mu * beta[i]) * (1.0 - birthProbability[i]) - homologousProbability[i];
-        immortalProbability *= (1.0 - birthProbability[i]);
+            f = TKF91::branchFactors(lambda, mu, p->getBranchLength());
+        beta[i]                     = f.beta;
+        birthProbability[i]         = f.birth;
+        extinctionProbability[i]    = f.extinction;
+        homologousProbability[i]    = f.homologous;
+        nonHomologousProbability[i] = f.nonHomologous;
+        immortalProbability *= f.oneMinusBirth;
         }
 }
 
@@ -327,7 +331,7 @@ void TKF91StochasticMapping::buildColumns(void) {
         uint64_t emit = 0;
         for (size_t i=0; i<numNodes; i++)
             {
-            if (poIsLeaf[i] == 0)
+            if (poSeqRow[i] < 0)
                 continue;
             const size_t charState = (size_t)(*alignment)(poSeqRow[i], segment);
             if (charState == numStates)
@@ -354,12 +358,22 @@ void TKF91StochasticMapping::enumerateAlivePatterns(int r, uint64_t emitMask, st
             out.push_back((uint64_t)1 << r);
         return;
         }
+    // The root is a tip with a descendant. Its sequence is observed, so a
+    // link is alive there exactly when the column has a residue there. (No
+    // silent event is born at the root.)
+    if (poSeqRow[r] >= 0 && ((emitMask >> r) & 1) == 0)
+        return;
     std::vector<uint64_t> lftOptions, rhtOptions;
     for (int pass=0; pass<2; pass++)
         {
         const int c = (pass == 0) ? poLeft[r] : poRight[r];
         std::vector<uint64_t>& options = (pass == 0) ? lftOptions : rhtOptions;
         options.clear();
+        if (c < 0)
+            {
+            options.push_back(0);               // the root tip has one descendant only
+            continue;
+            }
         const uint64_t needed = emitMask & poSubtree[c];
         if (needed == 0)
             options.push_back(0);
@@ -391,18 +405,26 @@ double TKF91StochasticMapping::patternWeight(int r, uint64_t aliveMask, size_t c
         if (((aliveMask >> i) & 1) == 0)
             continue;
         double* const fi = fWork.data() + i * n;
-        if (poIsLeaf[i])
+        if (poSeqRow[i] >= 0)
             {
+            // a tip: 1 for the observed character, 0 otherwise. For the root
+            // tip this is then multiplied by the factor of its descendant.
             std::memset(fi, 0, n * sizeof(double));
             const size_t charState = (size_t)(*alignment)(poSeqRow[i], column);
             fi[charState] = 1.0;
-            continue;
+            if (poIsLeaf[i])
+                continue;
             }
-        for (size_t a=0; a<n; a++)
-            fi[a] = 1.0;
+        else
+            {
+            for (size_t a=0; a<n; a++)
+                fi[a] = 1.0;
+            }
         for (int pass=0; pass<2; pass++)
             {
             const int c = (pass == 0) ? poLeft[i] : poRight[i];
+            if (c < 0)
+                continue;                       // the root tip has one descendant only
             if (((aliveMask >> c) & 1) == 0)
                 {
                 const double e = extinctionProbability[c];
@@ -688,21 +710,25 @@ void TKF91StochasticMapping::realizeLineage(const TKF91Event& ev, int lineageInd
         if (((A >> i) & 1) == 0)
             continue;
         double* const fi = fWork.data() + i * n;
-        if (poIsLeaf[i])
+        if (poSeqRow[i] >= 0)
             {
+            // a tip (the root tip included); silent lineages have no tips
             std::memset(fi, 0, n * sizeof(double));
-            const int col = (ev.column >= 0) ? ev.column : 0;      // silent lineages have no leaves
-            if (poIsLeaf[i] && ((A >> i) & 1))
-                {
-                const size_t cs = (size_t)(*alignment)(poSeqRow[i], col);
-                fi[cs] = 1.0;
-                }
-            continue;
+            const int col = (ev.column >= 0) ? ev.column : 0;
+            const size_t cs = (size_t)(*alignment)(poSeqRow[i], col);
+            fi[cs] = 1.0;
+            if (poIsLeaf[i])
+                continue;
             }
-        for (size_t a=0; a<n; a++) fi[a] = 1.0;
+        else
+            {
+            for (size_t a=0; a<n; a++) fi[a] = 1.0;
+            }
         for (int pass=0; pass<2; pass++)
             {
             const int c = (pass == 0) ? poLeft[i] : poRight[i];
+            if (c < 0)
+                continue;                       // the root tip has one descendant only
             if (((A >> c) & 1) == 0)
                 {
                 const double e = extinctionProbability[c];
@@ -1080,13 +1106,30 @@ void TKF91StochasticMapping::buildNewick(int i, std::string& s) const {
         s += ":" + exact(poBranchLength[i]);
 }
 
+/* The tree as an unrooted Newick string. The tree is rooted at a tip (see
+   Tree.hpp). That tip is written first, with the length of the branch that
+   joins it to the rest of the tree, followed by the descendants of the
+   node at the other end of that branch: (root:v,X,Y); */
 std::string TKF91StochasticMapping::newickString(void) const {
 
     std::string s;
     if (numNodes == 0)
         return s;
-    buildNewick((int)numNodes - 1, s);       // post-order puts the root last
-    s += ";";
+    const int root = (int)numNodes - 1;      // post-order puts the root last
+    const int d = poLeft[root];
+    if (d < 0)
+        return "(" + std::string(poNode[root]->getName()) + ");";
+    s = "(" + std::string(poNode[root]->getName()) + ":" + exact(poBranchLength[d]);
+    if (poIsLeaf[d])
+        s += "," + std::string(poNode[d]->getName()) + ":" + exact(0.0);
+    else
+        {
+        s += ",";
+        buildNewick(poLeft[d], s);
+        s += ",";
+        buildNewick(poRight[d], s);
+        }
+    s += ");";
     return s;
 }
 
@@ -1115,8 +1158,8 @@ nlohmann::json TKF91StochasticMapping::historyToJson(const MappedHistory& hist, 
             right.push_back(poRight[i]);
             isLeaf.push_back(poIsLeaf[i] ? 1 : 0);
             brlen.push_back(poBranchLength[i]);
-            leafRow.push_back(poSeqRow[i]);                 // alignment row, -1 for interior
-            names.push_back(poIsLeaf[i] ? std::string(poNode[i]->getName()) : std::string());
+            leafRow.push_back(poSeqRow[i]);                 // alignment row of a tip (the root tip included), -1 for interior
+            names.push_back(poSeqRow[i] >= 0 ? std::string(poNode[i]->getName()) : std::string());
             }
         t["parent"]       = parent;
         t["left"]         = left;

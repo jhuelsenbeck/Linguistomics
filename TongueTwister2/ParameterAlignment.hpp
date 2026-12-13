@@ -4,7 +4,6 @@
 #include "json.hpp"
 #include "Parameter.hpp"
 class Alignment;
-class ParameterIndelRates;
 
 
 
@@ -32,7 +31,6 @@ class ParameterAlignment: public Parameter {
     private:
         size_t                          calculateMaximumAlignmentLength(nlohmann::json j);
         size_t                          longestNameLength(void);
-        ParameterIndelRates*            indelRates;                // 8 bytes
         Alignment*                      alignment[2];              // 16 bytes
         size_t                          gapCode;                   // 8 bytes
         size_t                          numStates;                 // 8 bytes

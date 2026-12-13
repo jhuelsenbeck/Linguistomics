@@ -33,14 +33,15 @@ double UpdateIndelRates::update(void) {
     double theta1 = myParm->getInsertionRate();
     double theta2 = myParm->getDeletionRate();
     double lowerLimit = 0.0;
-    double upperLimit = 10.0;
 
-    // propose new values using rejection sampling
+    // propose new values using rejection sampling: the proposal is uniform
+    // on the part of the window that satisfies 0 < lambda < mu. The areas
+    // computed below account for exactly these two constraints.
     double theta1Prime, theta2Prime;
     do {
         theta1Prime = theta1 + (rng->uniformRv() - 0.5) * window; // lambda (x)
         theta2Prime = theta2 + (rng->uniformRv() - 0.5) * window; // mu (y)
-    } while(theta1Prime <= lowerLimit || theta1Prime >= theta2Prime || theta2Prime >= upperLimit);
+    } while(theta1Prime <= lowerLimit || theta1Prime >= theta2Prime);
     myParm->setInsertionRate(theta1Prime);
     myParm->setDeletionRate(theta2Prime);
         
@@ -150,7 +151,7 @@ double UpdateIndelRates::update(double power) {
 double UpdateIndelRates::updateFromPrior(void) {
 
     // get parameters of prior
-    double insertionLambda = myParm->getDeletionLambda();
+    double insertionLambda = myParm->getInsertionLambda();
     double deletionLambda = myParm->getDeletionLambda();
 
     // propose new insertion (lambda) and deletion (mu) rates

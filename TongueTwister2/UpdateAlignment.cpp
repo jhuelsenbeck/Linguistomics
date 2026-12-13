@@ -27,9 +27,7 @@ UpdateAlignment::UpdateAlignment(Model* m, RandomVariable* r, ParameterAlignment
     updateInfo[0].updateName = getUpdateName();
     updateInfo[0].updateHash = hashUpdateName(getUpdateName());
     updateInfo[0].updateType = probability;
-    updateInfo[0].tuningParameter = 0.5;
-        
-    extensionProb = updateInfo[0].tuningParameter;
+    updateInfo[0].tuningParameter = 0.5;   // probability of extending the region by one column
 
     // locate model components (freqsParm may be NULL for equal-frequency models)
     freqsParm = model->findParameter<ParameterFrequencies>();
@@ -44,7 +42,12 @@ UpdateAlignment::UpdateAlignment(Model* m, RandomVariable* r, ParameterAlignment
     taxonMask = myParm->getTaxonMask();
     tree = treeParm->getTree(taxonMask);
     numTaxa = static_cast<int>(tree->getNumTaxa());
-    numNodes = static_cast<int>(tree->getNumNodes());
+    
+    // numNodes is the number of profile slots: one for every node of the
+    // tree, and a spare one for the merge at the root tip (see
+    // initializeTreeStructure)
+    numNodes = static_cast<int>(tree->getNumNodes()) + 1;
+    finalSlot = 0;
     
     // get alignment information
     numStates = static_cast<int>(myParm->getNumStates());
@@ -53,10 +56,9 @@ UpdateAlignment::UpdateAlignment(Model* m, RandomVariable* r, ParameterAlignment
     // set maximum dimensions
     Alignment* aln = myParm->getAlignment(0);
     maxLength = static_cast<int>(aln->getMaximumNumberOfSegments());
-    maxUnalignDimension = 17;
     
-    // allocate profile array: profile[nodeIndex][taxonInProfile][site]
-    // each node gets a numNodes × maxLength block (worst case: root has numTaxa rows)
+    // allocate profile array: profile[slot][taxonInProfile][site]
+    // each slot gets a numNodes × maxLength block (worst case: the final profile has numTaxa rows)
     profile = new int**[numNodes];
     for (int i=0; i<numNodes; i++)
         {
@@ -99,15 +101,6 @@ UpdateAlignment::UpdateAlignment(Model* m, RandomVariable* r, ParameterAlignment
     
     // allocate helper arrays as contiguous blocks 
     
-    // indelMatrix[column][taxon]: binary indicator of character presence
-    indelMatrix = new int*[maxLength];
-    indelMatrix[0] = new int[maxLength * numTaxa];
-    for (int i=1; i<maxLength; i++)
-        indelMatrix[i] = indelMatrix[i-1] + numTaxa;
-    for (int i=0; i<maxLength; i++)
-        for (int j=0; j<numTaxa; j++)
-            indelMatrix[i][j] = 0;
-    
     // profileNumber: maps (nodeIdx * numNodes + profileRow) -> original taxon index
     profileNumber = new int[numNodes * numNodes];
     for (int i=0; i<numNodes*numNodes; i++)
@@ -122,38 +115,13 @@ UpdateAlignment::UpdateAlignment(Model* m, RandomVariable* r, ParameterAlignment
         for (int j=0; j<maxLength; j++)
             tempProfile[i][j] = 0;
     
-    // descendant pointers and sorter for deterministic left-right ordering
+    // the two nodes whose profiles are aligned in each merge, by slot
     lftDescendants = new Node*[numNodes];
     rhtDescendants = new Node*[numNodes];
-    sorter = new int[numNodes];
     for (int i=0; i<numNodes; i++)
         {
         lftDescendants[i] = nullptr;
         rhtDescendants[i] = nullptr;
-        sorter[i] = 0;
-        }
-    
-    // allocate arrays for countPaths
-    possibles = new int[maxUnalignDimension];
-    for (int i=0; i<maxUnalignDimension; i++)
-        possibles[i] = 0;
-    
-    state = new int[maxLength];
-    for (int i=0; i<maxLength; i++)
-        state[i] = 0;
-    
-    pathPos = new int[numTaxa];
-    pathNewPos = new int[numTaxa];
-    pathMask = new int[numTaxa];
-    pathFinalPos = new int[numTaxa];
-    pathKey.resize(numTaxa);
-    for (int i=0; i<numTaxa; i++)
-        {
-        pathPos[i] = 0;
-        pathNewPos[i] = 0;
-        pathMask[i] = 0;
-        pathFinalPos[i] = 0;
-        pathKey[i] = 0;
         }
 }
 
@@ -175,9 +143,6 @@ UpdateAlignment::~UpdateAlignment(void) {
     delete [] scoring[0];
     delete [] scoring;
     
-    delete [] indelMatrix[0];
-    delete [] indelMatrix;
-    
     delete [] profileNumber;
     
     delete [] tempProfile[0];
@@ -185,14 +150,6 @@ UpdateAlignment::~UpdateAlignment(void) {
     
     delete [] lftDescendants;
     delete [] rhtDescendants;
-    delete [] sorter;
-    
-    delete [] possibles;
-    delete [] state;
-    delete [] pathPos;
-    delete [] pathNewPos;
-    delete [] pathMask;
-    delete [] pathFinalPos;
 }
 
 /* Build the profile-profile scoring matrix from the current transition
@@ -207,18 +164,27 @@ UpdateAlignment::~UpdateAlignment(void) {
    two-branch subtree, normalized by the equilibrium frequency. */
 void UpdateAlignment::buildScoringMatrix(Node* lftDescendant, Node* rhtDescendant) {
 
-    // get transition probability matrices for the two branches
-    DoubleMatrix& tiL = tiProbs->getTransitionProbability(lftDescendant->getBranchLength());
     DoubleMatrix& tiR = tiProbs->getTransitionProbability(rhtDescendant->getBranchLength());
-    
-    // compute the raw substitution scores: Σ_k P(i|k) · P(k|j)
-    for (int i=0; i<numStates; i++)
+    if (lftDescendant->getAncestor() == nullptr)
         {
-        for (int j=0; j<numStates; j++)
+        // The left profile is the sequence of the root tip itself. There is
+        // no branch on that side, so the raw score is P(i|j,t_R).
+        for (int i=0; i<numStates; i++)
+            for (int j=0; j<numStates; j++)
+                scoring[i][j] = tiR(i,j);
+        }
+    else
+        {
+        // compute the raw substitution scores: Σ_k P(i|k) · P(k|j)
+        DoubleMatrix& tiL = tiProbs->getTransitionProbability(lftDescendant->getBranchLength());
+        for (int i=0; i<numStates; i++)
             {
-            scoring[i][j] = 0.0;
-            for (int k=0; k<numStates; k++)
-                scoring[i][j] += tiL(i,k) * tiR(k,j);
+            for (int j=0; j<numStates; j++)
+                {
+                scoring[i][j] = 0.0;
+                for (int k=0; k<numStates; k++)
+                    scoring[i][j] += tiL(i,k) * tiR(k,j);
+                }
             }
         }
     
@@ -546,21 +512,12 @@ void UpdateAlignment::initializeTipProfilesWithGaps(const std::vector<Node*>& po
    node's two descendants column by column. This reconstructs the complete
    profile structure from the existing alignment — needed for the reverse
    proposal to determine what traceback path produced the current state. */
-void UpdateAlignment::mergeDescendantProfiles(const std::vector<Node*>& postOrder, int len) {
+void UpdateAlignment::mergeDescendantProfiles(int len) {
 
-    for (Node* p : postOrder)
+    for (int idx : mergeSlots)
         {
-        if (p->getIsLeaf() == true)
-            continue;
-        
-        int idx = p->getIndex();
-        Node* lft = lftDescendants[idx];
-        Node* rht = rhtDescendants[idx];
-        if (lft == nullptr || rht == nullptr)
-            continue;
-        
-        int lftIdx = lft->getIndex();
-        int rhtIdx = rht->getIndex();
+        int lftIdx = lftDescendants[idx]->getIndex();
+        int rhtIdx = rhtDescendants[idx]->getIndex();
         
         yProfile[idx] = yProfile[lftIdx] + yProfile[rhtIdx];
         
@@ -651,12 +608,12 @@ void UpdateAlignment::assembleNewAlignment(Alignment* curAlignment, int rootIdx,
         }
 }
 
-/* Calculate the log-probability of the reverse alignment proposal. Given
-   the new alignment (after the forward proposal), this function asks:
-   "what is the probability of recovering the old alignment from the new
-   one?" This probability enters the Hastings ratio to ensure detailed
-   balance.
-   
+/* Calculate the log-probability of the reverse alignment proposal: the
+   probability that the proposal mechanism produces columns [pos, pos+len)
+   of the supplied alignment. The caller passes the OLD alignment (the one
+   held before the forward proposal) and the old window. This probability
+   enters the Hastings ratio to ensure detailed balance.
+
    The calculation reconstructs the profile structure from the supplied
    alignment, strips all-gap columns, fills the DP table at each internal
    node, then performs a deterministic traceback (following the known gap
@@ -671,24 +628,17 @@ double UpdateAlignment::calculateReverseProposal(Alignment* aln, int pos, int le
     initializeTipProfilesWithGaps(postOrder, aln, pos, len);
     
     // step 2: merge descendant profiles at internal nodes
-    mergeDescendantProfiles(postOrder, len);
+    mergeDescendantProfiles(len);
     
     // step 3: remove all-gap columns (they don't participate in the DP)
     removeAllGapColumns(len);
     
     // step 4: at each internal node, fill the DP table and compute the
     //         log-probability of the deterministic traceback path
-    for (Node* p : postOrder)
+    for (int idx : mergeSlots)
         {
-        if (p->getIsLeaf() == true)
-            continue;
-        
-        int idx = p->getIndex();
         Node* lft = lftDescendants[idx];
         Node* rht = rhtDescendants[idx];
-        if (lft == nullptr || rht == nullptr)
-            continue;
-        
         int lftIdx = lft->getIndex();
         int rhtIdx = rht->getIndex();
         
@@ -698,197 +648,6 @@ double UpdateAlignment::calculateReverseProposal(Alignment* aln, int pos, int le
         }
     
     return reverseLnProb;
-}
-
-/* Construct the binary indel matrix for columns [startCol, startCol+len).
-   indelMatrix[i][j] = 1 if taxon j has a non-gap character at column
-   (startCol+i), and 0 otherwise. This matrix is used by countPaths to
-   determine how many distinct column orderings produce the same alignment. */
-void UpdateAlignment::getIndelMatrix(Alignment* aln, int startCol, int len) {
-
-    for (int i=0; i<len; i++)
-        {
-        for (int j=0; j<numTaxa; j++)
-            {
-            if ((*aln)(j, startCol+i) == gapCode)
-                indelMatrix[i][j] = 0;
-            else
-                indelMatrix[i][j] = 1;
-            }
-        }
-}
-
-/* Count the number of distinct column orderings that yield the same
-   alignment pattern in the region [startCol, endCol]. Two orderings
-   are equivalent if they produce the same per-taxon character sequence
-   (i.e., columns with non-overlapping taxon sets can be freely permuted).
-
-   This is needed for the Hastings ratio because the proposal generates
-   one specific column ordering, but multiple orderings yield the same
-   alignment. The ratio of forward and reverse path counts enters the
-   acceptance probability.
-
-   The algorithm enumerates "compatible sets" of columns -- columns whose
-   non-gap taxa don't overlap -- and counts combinations using a DP table
-   keyed by the per-taxon position vector. Returns -1 if the number of
-   compatible columns exceeds maxUnalignDimension (too complex to count). */
-int UpdateAlignment::countPaths(Alignment* aln, int startCol, int endCol) {
-
-    int len = endCol - startCol + 1;
-    if (len <= 0)
-        return 1;
-    
-    getIndelMatrix(aln, startCol, len);
-    
-    // clear the persistent dpTable for this invocation
-    dpTable.clear();
-    
-    // reset pre-allocated working arrays
-    for (int i=0; i<numTaxa; i++)
-        {
-        pathPos[i] = 0;
-        pathNewPos[i] = 0;
-        pathMask[i] = 0;
-        pathFinalPos[i] = 0;
-        }
-    
-    for (int i=0; i<maxUnalignDimension; i++)
-        possibles[i] = 0;
-    for (int i=0; i<len; i++)
-        state[i] = freeToUse;
-    
-    // seed the DP with the initial position (all zeros)
-    for (int i=0; i<numTaxa; i++)
-        pathKey[i] = pathPos[i];
-    dpTable[pathKey] = 1;
-    
-    int firstNotUsed = 0;
-    
-    while (true)
-        {
-        // find compatible columns from the current position:
-        // a column is "compatible" if its non-gap taxa don't overlap with
-        // any column already accumulated in pathMask
-        for (int j=0; j<numTaxa; j++)
-            pathMask[j] = 0;
-        int numPossible = 0;
-        int ptr = 0;
-        
-        for (ptr=firstNotUsed; ptr<len; ptr++)
-            {
-            if (state[ptr] != used)
-                {
-                bool compatible = true;
-                for (int j=0; j<numTaxa; j++)
-                    {
-                    if (pathMask[j] != 0 && indelMatrix[ptr][j] != 0)
-                        {
-                        compatible = false;
-                        break;
-                        }
-                    }
-                
-                if (compatible)
-                    {
-                    state[ptr] = possible;
-                    if (numPossible >= maxUnalignDimension)
-                        return -1;     // too many compatible columns —- bail out
-                    possibles[numPossible++] = ptr;
-                    }
-                
-                // accumulate occupancy mask regardless of compatibility
-                for (int j=0; j<numTaxa; j++)
-                    pathMask[j] += indelMatrix[ptr][j];
-                
-                // once every taxon is covered, no more columns can be compatible
-                bool allNonzero = true;
-                for (int j=0; j<numTaxa; j++)
-                    {
-                    if (pathMask[j] == 0)
-                        {
-                        allNonzero = false;
-                        break;
-                        }
-                    }
-                if (allNonzero)
-                    break;
-                }
-            }
-        
-        // enumerate all non-empty subsets of compatible columns:
-        // for each subset, update the path count DP
-        for (int combo=1; combo<(1<<numPossible); combo++)
-            {
-            // compute the new position by advancing through the selected columns
-            for (int j=0; j<numTaxa; j++)
-                pathNewPos[j] = pathPos[j];
-            for (int p=0; p<numPossible; p++)
-                {
-                if (combo & (1<<p))
-                    {
-                    int col = possibles[p];
-                    for (int j=0; j<numTaxa; j++)
-                        pathNewPos[j] += indelMatrix[col][j];
-                    }
-                }
-            
-            // look up the count for the current position
-            for (int i=0; i<numTaxa; i++)
-                pathKey[i] = pathPos[i];
-            std::map<std::vector<int>, int>::iterator it = dpTable.find(pathKey);
-            int left = (it != dpTable.end()) ? it->second : 0;
-            
-            // look up the count for the new position (may not exist yet)
-            for (int i=0; i<numTaxa; i++)
-                pathKey[i] = pathNewPos[i];
-            it = dpTable.find(pathKey);
-            int right = (it != dpTable.end()) ? it->second : 0;
-            
-            // accumulate: the new position inherits paths from the current position
-            dpTable[pathKey] = right + left;
-            }
-        
-        // advance to the next position:
-        // walk backwards through the compatible columns; the first column
-        // still in state "possible" becomes the next "used" column
-        --ptr;
-        while (ptr >= 0 && state[ptr] != possible)
-            {
-            if (state[ptr] == used)
-                {
-                for (int j=0; j<numTaxa; j++)
-                    pathPos[j] -= indelMatrix[ptr][j];
-                state[ptr] = freeToUse;
-                }
-            --ptr;
-            }
-        
-        if (ptr == -1)
-            {
-            // we've exhausted all orderings; look up the terminal position
-            for (int j=0; j<numTaxa; j++)
-                pathFinalPos[j] = 0;
-            for (int i=0; i<len; i++)
-                for (int j=0; j<numTaxa; j++)
-                    pathFinalPos[j] += indelMatrix[i][j];
-            
-            for (int i=0; i<numTaxa; i++)
-                pathKey[i] = pathFinalPos[i];
-            std::map<std::vector<int>, int>::iterator it = dpTable.find(pathKey);
-            if (it != dpTable.end())
-                return it->second;
-            return 1;
-            }
-        
-        // mark this column as used and advance the position
-        state[ptr] = used;
-        for (int j=0; j<numTaxa; j++)
-            pathPos[j] += indelMatrix[ptr][j];
-        if (ptr <= firstNotUsed)
-            firstNotUsed++;
-        }
-    
-    return 1;   // unreachable, but keeps the compiler happy
 }
 
 std::string UpdateAlignment::getUpdateName(void) {
@@ -901,10 +660,15 @@ std::string UpdateAlignment::getUpdateName(void) {
    topology has changed since the last call. The function:
      1. Gets a fresh tree pointer for this alignment's taxon set.
      2. Zeros out all profiles.
-     3. Builds left/right descendant pointers from the tree's post-order.
-     4. Sorts descendants so that the left child always has the smaller
-        minimum-leaf-index —- this ensures a deterministic profile ordering
-        that is consistent across proposals. */
+     3. Lists the profile merges to make, in post-order.
+
+   A merge aligns the profiles of two nodes and puts the result in a slot.
+   For an interior node the slot is the node's index, and the two profiles
+   are those of its descendants, in the order the tree holds them. The tree
+   is rooted at a tip (see Tree.hpp), so the last merge aligns the sequence
+   of the root tip with the profile of its one descendant. The root tip's
+   index is taken by its own sequence, so that merge goes in the spare slot,
+   the last one. */
 void UpdateAlignment::initializeTreeStructure(void) {
 
     // get fresh tree pointer (in case topology changed)
@@ -916,55 +680,37 @@ void UpdateAlignment::initializeTreeStructure(void) {
             for (int k=0; k<maxLength; k++)
                 profile[i][j][k] = 0;
     
-    // build descendant pointers from the tree's post-order traversal
     for (int i=0; i<numNodes; i++)
         {
         lftDescendants[i] = nullptr;
         rhtDescendants[i] = nullptr;
         }
+    mergeSlots.clear();
     
+    Node* rootNode = tree->getRoot();
     const std::vector<Node*>& postOrder = tree->getPostOrder();
     for (Node* p : postOrder)
         {
-        if (p->getIsLeaf() == false)
+        if (p != rootNode && p->numDescendants() == 2)
             {
             int idx = p->getIndex();
-            p->orderDescendantsByOffset();
-            if (p->getDescendant(0) != nullptr)
-                lftDescendants[idx] = p->getDescendant(0);
-            if (p->getDescendant(1) != nullptr)
-                rhtDescendants[idx] = p->getDescendant(1);
+            lftDescendants[idx] = p->getDescendant(0);
+            rhtDescendants[idx] = p->getDescendant(1);
+            mergeSlots.push_back(idx);
             }
         }
     
-    // Sort descendants so the left child always has the smaller minimum
-    // leaf index. This makes the profile row ordering deterministic
-    for (int i=0; i<numTaxa; i++)
-        sorter[i] = i;
-    for (Node* p : postOrder)
+    if (rootNode->numDescendants() == 1)
         {
-        if (p->getIsLeaf() == false)
-            {
-            int idx = p->getIndex();
-            Node* lft = lftDescendants[idx];
-            Node* rht = rhtDescendants[idx];
-            if (lft != nullptr && rht != nullptr)
-                {
-                int lftSort = sorter[lft->getIndex()];
-                int rhtSort = sorter[rht->getIndex()];
-                if (lftSort > rhtSort)
-                    {
-                    sorter[idx] = rhtSort;
-                    // swap descendants so left has the smaller sorter value
-                    lftDescendants[idx] = rht;
-                    rhtDescendants[idx] = lft;
-                    }
-                else
-                    {
-                    sorter[idx] = lftSort;
-                    }
-                }
-            }
+        finalSlot = numNodes - 1;
+        lftDescendants[finalSlot] = rootNode;
+        rhtDescendants[finalSlot] = rootNode->getDescendant(0);
+        mergeSlots.push_back(finalSlot);
+        }
+    else
+        {
+        // a word with one taxon: its sequence is the whole profile
+        finalSlot = rootNode->getIndex();
         }
 }
 
@@ -991,11 +737,12 @@ void UpdateAlignment::resetProfileDimensions(void) {
         }
 }
 
-/* Default propose: uses the member extensionProb and requires that the
-   proposed alignment differ from the current one. */
+/* Default propose: the probability of extending the region by one column
+   is this update's tuning parameter. It is read on every call, so that the
+   value set by the tuner during the burn-in is the one used. */
 double UpdateAlignment::propose(void) {
 
-    return propose(extensionProb, true);
+    return propose(updateInfo[0].tuningParameter);
 }
 
 /* The main alignment proposal. This is the heart of the MCMC move:
@@ -1005,15 +752,18 @@ double UpdateAlignment::propose(void) {
    3. Progressively align profiles bottom-up through the tree using a
       stochastic traceback (Boltzmann-weighted sampling from the DP table).
    4. Splice the new aligned region into the alignment.
-   5. Compute the Hastings ratio from forward/reverse proposal probabilities
-      and the forward/reverse path counts.
+   5. Compute the Hastings ratio from forward/reverse proposal probabilities.
    
    Parameters:
      extProb — probability of extending the region by one column (0 < p ≤ 1).
                When extProb = 1.0, the entire alignment is realigned.
-     alignmentsMustBeDifferent — if true, the proposal retries until the new
-               alignment differs from the old one (avoids wasted MCMC steps). */
-double UpdateAlignment::propose(double extProb, bool alignmentsMustBeDifferent) {
+   
+   The proposal is drawn once. It can equal the current alignment; the
+   forward and reverse probabilities are then the same, the returned ratio
+   is 0, and the move leaves the state unchanged. Redrawing until the
+   alignment differs would change the proposal density in a way the
+   Hastings ratio below does not account for. */
+double UpdateAlignment::propose(double extProb) {
 
     initializeTreeStructure();
     
@@ -1024,102 +774,71 @@ double UpdateAlignment::propose(double extProb, bool alignmentsMustBeDifferent) 
     
     tree = treeParm->getTree(taxonMask);
     const std::vector<Node*>& postOrder = tree->getPostOrder();
-    Node* rootNode = tree->getRoot();
-    int rootIdx = rootNode->getIndex();
     
-    bool foundDifferentAlignment = false;
     int len = 0, len2 = 0, pos = 0;
     double proposalLnProb = 0.0;
     
-    do {
-        // restore from backup if we're retrying after getting the same alignment
-        if (foundDifferentAlignment == false && len > 0)
-            (*curAlignment) = (*oldAlignment);
+    // choose region to realign
+    selectRegionToRealign(numSegments, extProb, pos, len);
+    
+    // reset profile dimensions
+    resetProfileDimensions();
+    
+    // initialize leaf profiles (ungapped characters only)
+    initializeTipProfiles(postOrder, curAlignment, pos, len);
+    
+    // progressive alignment: make the merges in post order sequence, ending
+    // with the merge of the root tip's sequence and its descendant's profile
+    for (int idx : mergeSlots)
+        {
+        Node* lftDescendant = lftDescendants[idx];
+        Node* rhtDescendant = rhtDescendants[idx];
         
-        // choose region to realign
-        selectRegionToRealign(numSegments, extProb, pos, len);
+        int lftIdx = lftDescendant->getIndex();
+        int rhtIdx = rhtDescendant->getIndex();
         
-        // reset profile dimensions for this attempt
-        resetProfileDimensions();
+        // build the scoring matrix from transition probabilities
+        buildScoringMatrix(lftDescendant, rhtDescendant);
         
-        // initialize leaf profiles (ungapped characters only)
-        initializeTipProfiles(postOrder, curAlignment, pos, len);
+        // fill the Needleman–Wunsch DP table
+        fillDpTable(lftIdx, rhtIdx);
         
-        proposalLnProb = 0.0;
+        // stochastic traceback: sample a new alignment of the two profiles
+        // and accumulate the negative log proposal probability
+        proposalLnProb += stochasticTraceback(idx, lftIdx, rhtIdx);
         
-        // progressive alignment: process internal nodes in post order sequence
-        for (Node* p : postOrder)
-            {
-            if (p->getIsLeaf() == true)
-                continue;
-            
-            int idx = p->getIndex();
-            Node* lftDescendant = lftDescendants[idx];
-            Node* rhtDescendant = rhtDescendants[idx];
-            if (lftDescendant == nullptr || rhtDescendant == nullptr)
-                continue;
-            
-            int lftIdx = lftDescendant->getIndex();
-            int rhtIdx = rhtDescendant->getIndex();
-            
-            // build the scoring matrix from transition probabilities
-            buildScoringMatrix(lftDescendant, rhtDescendant);
-            
-            // fill the Needleman–Wunsch DP table
-            fillDpTable(lftIdx, rhtIdx);
-            
-            // stochastic traceback: sample a new alignment of the two profiles
-            // and accumulate the negative log proposal probability
-            proposalLnProb += stochasticTraceback(idx, lftIdx, rhtIdx);
-            
-            // fix up the merged profile: set sizes, copy profile numbers, reverse
-            mergeProfilesAfterTraceback(idx, lftIdx, rhtIdx);
-            }
-        
-        // the root profile now contains the newly aligned region
-        len2 = xProfile[rootIdx];
-        
-        // splice the new aligned region into the full alignment
-        assembleNewAlignment(curAlignment, rootIdx, pos, len, len2, numSegments);
-        
-        // check if the alignment actually changed
-        if (*curAlignment == *oldAlignment)
-            foundDifferentAlignment = false;
-        else
-            foundDifferentAlignment = true;
-            
-        } while (foundDifferentAlignment == false && alignmentsMustBeDifferent == true);
+        // fix up the merged profile: set sizes, copy profile numbers, reverse
+        mergeProfilesAfterTraceback(idx, lftIdx, rhtIdx);
+        }
+    
+    // the final profile now contains the newly aligned region
+    len2 = xProfile[finalSlot];
+    
+    // splice the new aligned region into the full alignment
+    assembleNewAlignment(curAlignment, finalSlot, pos, len, len2, numSegments);
     
     // Hastings ratio
     
-    // path count correction: how many column orderings produce each alignment?
-    int cf1 = countPaths(curAlignment, pos, pos+len2-1);
-    if (cf1 == -1)
-        {
-        // too complex to count, so penalize heavily so this proposal is rejected
-        proposalLnProb -= 1e10;
-        cf1 = 1;
-        }
-    proposalLnProb -= log((double)cf1);
+    // A state of the chain is a column-ordered alignment, and each ordered
+    // alignment has exactly one traceback path. No count of equivalent column
+    // orderings enters the ratio.
     
-    int cf2 = countPaths(oldAlignment, pos, pos+len-1);
-    if (cf2 == -1)
-        {
-        // too complex to count, so reward heavily so this proposal is accepted
-        proposalLnProb += 1e10;
-        cf2 = 1;
-        }
-    proposalLnProb += log((double)cf2);
+    // window length correction: each further column is added to the window
+    // with probability extProb, so a window of n columns is chosen with
+    // probability proportional to extProb^(n-1). The forward move chose the
+    // old window (len columns) and the reverse move must choose the new one
+    // (len2 columns), which gives the ratio extProb^(len2-len). The factor
+    // (1 - extProb) for stopping, and the number of start positions, are the
+    // same in both directions: the window covers the whole old alignment
+    // exactly when it covers the whole new one. When extProb = 1 both
+    // directions always take the whole alignment, so the term is 0.
+    if (extProb < 1.0 && len2 != len)
+        proposalLnProb += (len2 - len) * log(extProb);
     
-    // geometric length correction: when extProb < 1, account for the
-    // probability of drawing regions of different lengths. When extProb = 1
-    // both forward and reverse always select the full alignment, so this is 0.
-    if (extProb < 1.0)
-        proposalLnProb += (len - len2) * log(1.0 - extProb);
-    
-    // reverse proposal probability: probability of recovering the old
-    // alignment from the new one via deterministic traceback
-    proposalLnProb += calculateReverseProposal(curAlignment, pos, len);
+    // reverse proposal probability: probability of proposing the old
+    // alignment, found by a deterministic traceback along the old columns
+    // [pos, pos+len). The old alignment is still held in the backup copy.
+    proposalLnProb += calculateReverseProposal(oldAlignment, pos, len);
     
     return proposalLnProb;
 }
@@ -1154,14 +873,11 @@ double UpdateAlignment::updateFromPrior(void) {
     return propose();
 }
 
-/* Realign the entire alignment by using extensionProb = 1.0, which
+/* Realign the entire alignment by using an extension probability of 1.0, which
    forces len = numSegments and pos = 0 so every column is realigned.
    Does NOT call setDependants() because the caller (UpdateTopology)
-   manages dependencies when updating multiple parameters jointly.
-   Also does not require the alignment to differ (alignmentsMustBeDifferent = false)
-   because in a joint topology+alignment move, a same-alignment outcome
-   is still informative. */
+   manages dependencies when updating multiple parameters jointly. */
 double UpdateAlignment::realignFull(void) {
     
-    return propose(1.0, false);
+    return propose(1.0);
 }

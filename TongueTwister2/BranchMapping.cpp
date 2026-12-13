@@ -1,4 +1,5 @@
 #include <cmath>
+#include <cstdint>
 #include <iostream>
 #include <set>
 #include "BranchMapping.hpp"
@@ -6,67 +7,86 @@
 #include "Node.hpp"
 #include "Tree.hpp"
 
-// Minimum allowed branch length to prevent numerical issues
-static const double MIN_BRANCH_LENGTH = 1.0e-10;
 
+/* Find, for every branch of the subtree, the branches of the full tree that
+   make it up.
 
+   A branch divides the taxa into two sets. A branch of the full tree is
+   part of a branch of the subtree when, with the taxa that are not in the
+   subtree left out, the two divide the taxa in the same way. A branch of
+   the full tree that leaves all of the subtree's taxa on one side is not
+   part of the subtree. This definition does not depend on where either
+   tree is rooted, which matters because the subtree may be rooted at a
+   different tip than the full tree.
+
+   Branches are named by the offset of the node below them. */
 void BranchMapping::buildMapping(Tree* fullTree, Tree* subTree) {
 
     subToFullBranches.clear();
     fullToSubBranch.clear();
     
+    const std::vector<Node*>& fullPostOrder = fullTree->getPostOrder();
     const std::vector<Node*>& subPostOrder = subTree->getPostOrder();
+    Node* fullRoot = fullTree->getRoot();
     Node* subRoot = subTree->getRoot();
+    if (fullTree->getNumTaxa() > 64)
+        Msg::error("The branch mapping handles at most 64 taxa");
     
-    // for each subtree node (except root), find contributing full tree branches
-    for (Node* subNode : subPostOrder)
+    // the taxa of the subtree, and the taxa below each of its nodes, as
+    // sets of leaf indices of the full tree
+    uint64_t subTaxa = 0;
+    std::unordered_map<Node*, uint64_t> below;
+    for (Node* p : subPostOrder)
         {
-        if (subNode == subRoot)
+        uint64_t m = 0;
+        if (p->getIsLeaf() == true)
+            {
+            Node* fullLeaf = fullTree->getLeafNamed(p->getName());
+            if (fullLeaf == nullptr)
+                Msg::error("Could not find a taxon of the subtree in the full tree in BranchMapping::buildMapping");
+            m = ((uint64_t)1 << fullLeaf->getIndex());
+            subTaxa |= m;
+            }
+        for (size_t i=0; i<p->numDescendants(); i++)
+            m |= below[p->getDescendant(i)];
+        below[p] = m;
+        }
+    uint64_t subRootTaxon = ((uint64_t)1 << fullTree->getLeafNamed(subRoot->getName())->getIndex());
+    
+    // every branch of the subtree, by the set of taxa below it; the root
+    // of the subtree is never in that set
+    std::unordered_map<uint64_t, int> subBranch;
+    for (Node* p : subPostOrder)
+        {
+        if (p == subRoot)
+            continue;
+        subBranch[below[p]] = p->getOffset();
+        subToFullBranches[p->getOffset()] = std::vector<int>();
+        }
+        
+    // every branch of the full tree, reduced to the taxa of the subtree
+    below.clear();
+    for (Node* p : fullPostOrder)
+        {
+        uint64_t m = 0;
+        if (p->getIsLeaf() == true)
+            m = ((uint64_t)1 << p->getIndex());
+        for (size_t i=0; i<p->numDescendants(); i++)
+            m |= below[p->getDescendant(i)];
+        below[p] = m;
+        if (p == fullRoot)
             continue;
             
-        int subOffset = subNode->getOffset();
-        
-        // get taxa descended from this subtree node
-        std::vector<std::string> subTaxa;
-        getDescendantLeaves(subNode, subTaxa);
-        
-        // get taxa descended from this node's ancestor in subtree
-        std::vector<std::string> ancTaxa;
-        Node* subAnc = subNode->getAncestor();
-        if (subAnc != nullptr)
-            getDescendantLeaves(subAnc, ancTaxa);
-        
-        // find corresponding nodes in full tree
-        Node* fullNode = findMRCA(fullTree, subTaxa);
-        Node* fullAnc = findMRCA(fullTree, ancTaxa);
-        
-        if (fullNode == nullptr)
-            Msg::error("Could not find MRCA for subtree node in BranchMapping::buildMapping");
-        
-        if (fullAnc == nullptr)
-            {
-            // This can happen if ancTaxa is empty, which means subAnc has no descendants
-            // This shouldn't happen for a valid tree, but handle gracefully
-            Msg::error("Could not find MRCA for subtree ancestor in BranchMapping::buildMapping");
-            }
-        
-        // collect path from fullNode up to (but not including) fullAnc
-        std::vector<int> fullOffsets;
-        Node* q = fullNode;
-        while (q != nullptr && q != fullAnc)
-            {
-            int fullOffset = q->getOffset();
-            fullOffsets.push_back(fullOffset);
-            fullToSubBranch[fullOffset] = subOffset;
-            q = q->getAncestor();
-            }
-        
-        // If mapping is empty, this subtree node corresponds to a single point in full tree.
-        // This can happen when the subtree ancestor's MRCA equals the subtree node's MRCA.
-        // In this case, the subtree branch has length 0 (or should be set from context).
-        // We still record the mapping but with an empty offset list.
-            
-        subToFullBranches[subOffset] = fullOffsets;
+        uint64_t side = m & subTaxa;
+        if (side == 0 || side == subTaxa)
+            continue;                                   // not a branch of the subtree
+        if ((side & subRootTaxon) != 0)
+            side = subTaxa & ~side;                     // name the branch by the side without the subtree's root
+        std::unordered_map<uint64_t, int>::iterator it = subBranch.find(side);
+        if (it == subBranch.end())
+            Msg::error("Could not find the subtree branch for a branch of the full tree in BranchMapping::buildMapping");
+        fullToSubBranch[p->getOffset()] = it->second;
+        subToFullBranches[it->second].push_back(p->getOffset());
         }
 }
 
@@ -83,15 +103,7 @@ void BranchMapping::propagateChange(Node* fullTreeNode, double delta, Tree* subT
         {
         if (p->getOffset() == subOffset)
             {
-            double newLength = p->getBranchLength() + delta;
-            
-            // Clamp to minimum positive value to prevent numerical issues
-            if (newLength < MIN_BRANCH_LENGTH)
-                {
-                newLength = MIN_BRANCH_LENGTH;
-                }
-            
-            p->setBranchLength(newLength);
+            p->setBranchLength(p->getBranchLength() + delta);
             return;
             }
         }
@@ -143,93 +155,13 @@ void BranchMapping::recomputeAllBranchLengths(Tree* fullTree, Tree* subTree) {
             continue;
             
         int subOffset = subNode->getOffset();
-        double newLength = recomputeBranchLength(subOffset, fullTree);
-        
-        // Ensure minimum branch length
-        if (newLength < MIN_BRANCH_LENGTH)
-            newLength = MIN_BRANCH_LENGTH;
-            
-        subNode->setBranchLength(newLength);
+        subNode->setBranchLength( recomputeBranchLength(subOffset, fullTree) );
         }
 }
 
 bool BranchMapping::affectsSubtree(int fullTreeNodeOffset) {
 
     return fullToSubBranch.count(fullTreeNodeOffset) > 0;
-}
-
-Node* BranchMapping::findNodeByOffset(Tree* t, int offset) {
-
-    const std::vector<Node*>& postOrder = t->getPostOrder();
-    for (Node* p : postOrder)
-        {
-        if (p->getOffset() == offset)
-            return p;
-        }
-    return nullptr;
-}
-
-void BranchMapping::getDescendantLeaves(Node* p, std::vector<std::string>& leaves) {
-
-    if (p->getIsLeaf() == true)
-        {
-        leaves.push_back(p->getName());
-        }
-    else
-        {
-        for (size_t i=0; i<p->numDescendants(); i++) 
-            { 
-            Node* d = p->getDescendant(i); 
-            getDescendantLeaves(d, leaves);
-            }
-        }
-}
-
-Node* BranchMapping::findMRCA(Tree* t, std::vector<std::string>& taxa) {
-
-    if (taxa.empty() == true)
-        return nullptr;
-        
-    const std::vector<Node*>& postOrder = t->getPostOrder();
-    
-    // count how many target taxa descend from each node
-    std::unordered_map<Node*, int> taxaCount;
-    for (Node* p : postOrder)
-        {
-        if (p->getIsLeaf() == true)
-            {
-            int count = 0;
-            for (std::string& s : taxa)
-                {
-                if (s == p->getName())
-                    {
-                    count = 1;
-                    break;
-                    }
-                }
-            taxaCount[p] = count;
-            }
-        else
-            {
-            int count = 0;
-            for (size_t i=0; i<p->numDescendants(); i++) 
-                { 
-                Node* d = p->getDescendant(i); 
-                count += taxaCount[d];
-                }
-            taxaCount[p] = count;
-            }
-        }
-    
-    // find deepest node with count == taxa.size()
-    int targetCount = static_cast<int>(taxa.size());
-    for (Node* p : postOrder)
-        {
-        if (taxaCount[p] == targetCount)
-            return p;
-        }
-        
-    return t->getRoot();
 }
 
 void BranchMapping::print(void) {

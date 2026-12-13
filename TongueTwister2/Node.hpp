@@ -32,10 +32,10 @@ class Node {
         Node*                   getSisterNode(void) const;
         bool                    isDescendant(Node* p) const;
         size_t                  numDescendants(void) const;
-        void                    orderDescendantsByOffset(void);
         void                    print(void) const;
         void                    removeDescendant(Node* p);
         void                    removeDescendants(void);
+        void                    swapDescendants(void);
         void                    setAncestor(Node* p) { ancestor = p; }
         void                    setBranchLength(double x) { length = x; }
         void                    setFlag(bool tf) { flag = tf; }

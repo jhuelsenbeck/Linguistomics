@@ -31,8 +31,12 @@ class TransitionProbabilities;
      - The probability of the forward stochastic traceback path.
      - The probability of the reverse path (deterministic traceback that
        follows the gap pattern of the old alignment).
-     - The number of valid column orderings (countPaths) in each direction.
-     - The geometric extension probability when the region length differs. */
+     - The geometric extension probability when the region length differs.
+
+   A state of the chain is a column-ordered alignment: two alignments that
+   differ only in the order of their columns are different states. The
+   likelihood is the probability of that one column order, so no count of
+   equivalent column orderings enters the Hastings ratio. */
 class UpdateAlignment : public Update {
 
     public:
@@ -50,7 +54,7 @@ class UpdateAlignment : public Update {
         double                          update(double power);
         double                          updateFromPrior(void);
         
-                                        /* Realign the entire alignment (extensionProb = 1.0).
+                                        /* Realign the entire alignment (extension probability 1.0).
                                            Intended for use by UpdateTopology to jointly update
                                            the tree topology and all alignments together.
                                            Returns the log proposal ratio for the alignment changes.
@@ -76,7 +80,7 @@ class UpdateAlignment : public Update {
                                         // profile initialization
         void                            initializeTipProfiles(const std::vector<Node*>& postOrder, Alignment* aln, int pos, int len);
         void                            initializeTipProfilesWithGaps(const std::vector<Node*>& postOrder, Alignment* aln, int pos, int len);
-        void                            mergeDescendantProfiles(const std::vector<Node*>& postOrder, int len);
+        void                            mergeDescendantProfiles(int len);
         void                            removeAllGapColumns(int len);
         
                                         // alignment assembly
@@ -84,19 +88,16 @@ class UpdateAlignment : public Update {
                                         
                                         // Hastings ratio components
         double                          calculateReverseProposal(Alignment* aln, int pos, int len);
-        int                             countPaths(Alignment* aln, int startCol, int endCol);
-        void                            getIndelMatrix(Alignment* aln, int startCol, int len);
         
                                         // tree and proposal functions
         void                            initializeTreeStructure(void);
         double                          propose(void);
-        double                          propose(double extProb, bool alignmentsMustBeDifferent);
+        double                          propose(double extProb);
         void                            selectRegionToRealign(int numSegments, double extProb, int& pos, int& len);
         void                            resetProfileDimensions(void);
 
         static constexpr double         basis = 1.5;         // Boltzmann temperature for stochastic traceback
         static constexpr double         gapPenalty = -5.0;   // affine gap open/extend penalty for DP
-        double                          extensionProb;       // probability of extending region by one column
         
         ParameterAlignment*             myParm;
         ParameterFrequencies*           freqsParm;
@@ -108,29 +109,18 @@ class UpdateAlignment : public Update {
         int*                            yProfile;            // number of taxa represented in each node's profile
         double**                        dp;                  // Needleman–Wunsch DP table
         double**                        scoring;             // log-score matrix: scoring[i][j] = log Σ_k P(i|k)P(k|j)/π_j
-        int**                           indelMatrix;         // binary matrix: 1 if taxon j has a character at column i
         int*                            profileNumber;       // maps profile row -> original taxon index
         int**                           tempProfile;         // scratch space for building merged profiles
-        Node**                          lftDescendants;      // left child of each internal node
-        Node**                          rhtDescendants;      // right child of each internal node
-        int*                            sorter;              // smallest leaf index below each node (for ordering)
-        int*                            possibles;           // compatible column indices for countPaths
-        int*                            state;               // column state labels for countPaths
-        int*                            pathPos;             // current position per taxon in countPaths
-        int*                            pathNewPos;          // candidate next position per taxon
-        int*                            pathMask;            // running column-occupancy mask
-        int*                            pathFinalPos;        // terminal position for each taxon
+        Node**                          lftDescendants;      // the node whose profile is the left one in each merge, by slot
+        Node**                          rhtDescendants;      // the node whose profile is the right one in each merge, by slot
+        std::vector<int>                mergeSlots;          // the slots of the merges to make, in post-order
+        int                             finalSlot;           // the slot that holds the profile of all of the taxa
         int                             numTaxa;
-        int                             numNodes;
+        int                             numNodes;            // number of profile slots: nodes in the tree, plus one
         int                             numStates;           // alphabet size (e.g. 4 for DNA)
         int                             gapCode;             // integer code for the gap character (= numStates)
         int                             maxLength;           // maximum number of alignment columns
-        int                             maxUnalignDimension; // cap on compatible columns before giving up
         unsigned                        taxonMask;           // bitmask identifying which taxa this alignment covers
-        std::vector<int>                pathKey;             // reusable key for the dpTable map
-        std::map<std::vector<int>, int> dpTable;             // memoization table for countPaths
-                        
-        enum StateLabels { freeToUse, possible, edgeUsed, used };
 };
 
 #endif 
