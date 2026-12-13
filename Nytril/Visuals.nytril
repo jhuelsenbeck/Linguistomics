@@ -12,7 +12,7 @@ abstract class QRatesBase: Content {
     QRates = qrates;
   }
 
-  static TransitionTitle(type) = "The top {0} {1} transitions"(TopCount, type);
+  static TransitionTitle(type) = `The top {0} {1} transitions`(TopCount, type);
 }
 
 //======================================================================
@@ -29,7 +29,7 @@ class AverageAllFigure: QRatesBase {
 
 class AverageSortedFigure: QRatesBase {
   Constructor(AlignedCountClass qrates) {
-    super.Constructor("Rate vs. Direction", qrates);
+    super.Constructor(`Rate vs. Direction`, qrates);
   }
 
   override GetBody(ContentStyle style) = VBox {
@@ -41,7 +41,7 @@ class AverageSortedFigure: QRatesBase {
       XLabel: RateDescriptor(Lang.RateFactor);
 
       ValueLabel: PaperStyle.ValueLabel {
-        RateDescriptor("Direction");
+        RateDescriptor(`Direction`);
       };
 
       ChartSeries {
@@ -80,7 +80,7 @@ class AverageSortedFigure: QRatesBase {
 
 class RateDirectionFigure: QRatesBase {
   Constructor(AlignedCountClass qrates) {
-    super.Constructor("Directionality", qrates);
+    super.Constructor(`Directionality`, qrates);
   }
 
   override GetBody(ContentStyle style) = QRates.ShowDirection;
@@ -90,7 +90,7 @@ class RateDirectionFigure: QRatesBase {
 
 class QRatesMatrixFigure: QRatesBase {
   Constructor(AlignedCountClass qrates, name = null) {
-    super.Constructor(name ?? Span {"Rate Matrix "; RateMatrix}, qrates);
+    super.Constructor(name ?? Span {`Rate Matrix `; RateMatrix}, qrates);
   }
 
   override GetBody(ContentStyle style) = QRates.PartitionBox(style, ExtentSize);
@@ -100,11 +100,11 @@ class QRatesMatrixFigure: QRatesBase {
 
 class QRatesDiagonalFigure: QRatesBase {
   Constructor(AlignedCountClass qrates) {
-    super.Constructor("Rate of segmental change", qrates);
+    super.Constructor(`Rate of segmental change`, qrates);
   }
 
   override GetCaption(ContentStyle style) = Span {
-    "The rate of change when in a particular segmental state (or "; -qii; ")";
+    `The rate of change when in a particular segmental state (or `; -qii; `)`;
   };
 
   override GetBody(ContentStyle style) = new DiagonalClass(QRates.Rule, QRates).Display(style);
@@ -114,7 +114,7 @@ class QRatesDiagonalFigure: QRatesBase {
 
 class SpecificRatesFigure: QRatesBase {
   Constructor(AlignedCountClass qrates) {
-    super.Constructor("Specific Rates", qrates);
+    super.Constructor(`Specific Rates`, qrates);
   }
 
   static bool Predicate(SegmentRate a) = a.IsPair("p", "f") or a.IsPair("s", "h") or a.IsPair("k", "ʧ");
@@ -126,7 +126,7 @@ class SpecificRatesFigure: QRatesBase {
 
 class QRatesTopFigure: QRatesBase {
   Constructor(AlignedCountClass qrates) {
-    super.Constructor(TransitionTitle("segmental"), qrates);
+    super.Constructor(TransitionTitle(`segmental`), qrates);
   }
 
   override GetBody(ContentStyle style) = QRates.Extrema(TopCount, true);
@@ -149,7 +149,7 @@ class QRatesCCFigure: QRatesBase {
 
 class QRatesOneWayFigure: QRatesBase {
   Constructor(AlignedCountClass qrates) {
-    super.Constructor(TransitionTitle("highly directed"), qrates);
+    super.Constructor(TransitionTitle(`highly directed`), qrates);
   }
 
   override GetBody(ContentStyle style) = QRates.ShowChartPairs(TopCount, QRates.SortByDirection);
@@ -157,7 +157,7 @@ class QRatesOneWayFigure: QRatesBase {
 
 //======================================================================
 
-readonly TreeContent Figures.PriorTree = new("Tree topology", TreeExamples.PriorTrees.FirstElement);
+readonly TreeContent Figures.PriorTree = new(`Tree topology`, TreeExamples.PriorTrees.FirstElement);
 
 //======================================================================
 
@@ -175,20 +175,20 @@ class ResultsFigureBase: Content {
 class GapFrequencyChart: ResultsFigureBase {
 
   Constructor(RunResultsThread results) {
-    super.Constructor("Gap frequency comparison chart", results);
+    super.Constructor(`Gap frequency comparison chart`, results);
   }
 
   override GetCaption(ContentStyle style) = Span {
-    "Distribution of alignment gaps across word positions for the "; Results.Data.UsedCognates.Length; " cognate sets analyzed in this study. ";
-    "The top panel shows the proportion of alignments with a given number of gaps at the word-initial segment, the middle panel at word-internal segments, and the bottom panel at the word-final segment. ";
-    "Since nine languages are analyzed, at most eight gaps can occur at a given position: a deletion event affecting all nine languages would not appear in the alignment and is explicitly conditioned on in the likelihood calculation"; Citep{Lunter2003}; DotSpace;
-    "Gaps increase systematically from initial to final position, with word-final segments exhibiting substantially higher deletion rates. ";
-    "A likelihood-ratio test rejects the null hypothesis that the gap distributions are identical across positions, (";
+    `Distribution of alignment gaps across word positions for the `; Results.Data.UsedCognates.Length; ` cognate sets analyzed in this study. `;
+    `The top panel shows the proportion of alignments with a given number of gaps at the word-initial segment, the middle panel at word-internal segments, and the bottom panel at the word-final segment. `;
+    `Since nine languages are analyzed, at most eight gaps can occur at a given position: a deletion event affecting all nine languages would not appear in the alignment and is explicitly conditioned on in the likelihood calculation`; Citep{Lunter2003}; DotSpace;
+    `Gaps increase systematically from initial to final position, with word-final segments exhibiting substantially higher deletion rates. `;
+    `A likelihood-ratio test rejects the null hypothesis that the gap distributions are identical across positions, (`;
 
     EqSpan {ChiSquareTest; Tex.Equals; Span {TextDigits: 2; Results.TestStatistic}}; CommaSpace;
     EqSpan {DegreesFreedom; Tex.Equals; 16}; CommaSpace;
     EqSpan {PValue; Tex.lt; 0.001};
-     "), which confirms a statistically significant positional asymmetry. ";
+     `), which confirms a statistically significant positional asymmetry. `;
   };
 
   override GetBody(ContentStyle style) = HBox {
@@ -196,7 +196,7 @@ class GapFrequencyChart: ResultsFigureBase {
     VAlign: Center;
     PaperStyle.ValueLabel {
       TextHeight: 12pt;
-      "Proportion of Alignments"
+      `Proportion of Alignments`
     };
     var gaps = Results.GapSpectrum;
     if (gaps is valid) {
@@ -231,7 +231,7 @@ class GapFrequencyChart: ResultsFigureBase {
         }
         Span {
           TextHeight: 12pt;
-          "Number of Gaps"
+          `Number of Gaps`
         };
       };
     }
@@ -317,9 +317,9 @@ class NaturalClassRateChart: ResultsFigureBase {
   };
 
   override GetCaption(ContentStyle style) = Span {
-    "The average rates of change between and within the ten groups of the "; NaturalModelName; DotSpace;
-    "Circle area is proportional to the rate of change between groups ("; qij; "). ";
-    "Shaded area represents the 95% credible interval. ";
+    `The average rates of change between and within the ten groups of the `; NaturalModelName; DotSpace;
+    `Circle area is proportional to the rate of change between groups (`; qij; `). `;
+    `Shaded area represents the 95% credible interval. `;
   };
 
   override GetBody(ContentStyle style) = Block {
@@ -412,11 +412,11 @@ class NaturalClassRateChart: ResultsFigureBase {
 
 class EquilibriumFrequencyChart: ResultsFigureBase {
   Constructor(RunResultsThread results)  {
-    super.Constructor("Equilibrium frequency chart", results);
+    super.Constructor(`Equilibrium frequency chart`, results);
   }
 
   override GetCaption(ContentStyle style) = Span {
-    "The equilibrium frequencies "; EquilibriumDistribution; " of each natural class";
+    `The equilibrium frequencies `; EquilibriumDistribution; ` of each natural class`;
   };
 
   override GetBody(ContentStyle style) = Chart(100%, 2.75") {
@@ -461,12 +461,12 @@ class LanguageDistributionFigure: Content {
   var ExperimentData Data;
 
   Constructor(ExperimentData data) {
-    super.Constructor("Geographic distribution of languages");
+    super.Constructor(`Geographic distribution of languages`);
     Data = data;
   }
 
   override GetCaption(ContentStyle style) = Span {
-    "Approximate geographic distribution of the Romance languages in the study group.";
+    `Approximate geographic distribution of the Romance languages in the study group.`;
   };
 
   override GetBody(ContentStyle style) = Paragraph {
@@ -512,15 +512,15 @@ class ConsensusTree: ResultsFigureBase {
 SegmentOccuranceCaption(ExperimentData data) = Span {
   var l0 = data.Taxa[0].Language;
 
-  "Comparison of segmental occurrence rates across languages. ";
-  "Segments are ordered according to their frequency in "; l0; DotSpace;
-  "For each language, bar heights are normalized to the most frequent segment in that language. ";
-  "Languages are arranged by increasing Euclidean distance from "; l0; " (indicated by the red line). ";
+  `Comparison of segmental occurrence rates across languages. `;
+  `Segments are ordered according to their frequency in `; l0; DotSpace;
+  `For each language, bar heights are normalized to the most frequent segment in that language. `;
+  `Languages are arranged by increasing Euclidean distance from `; l0; ` (indicated by the red line). `;
 };
 
 class SegmentOccuranceFigure: ExperimentContent {
   Constructor(ExperimentData data) {
-    super.Constructor(data, "Segment Occurrence Rates");
+    super.Constructor(data, `Segment Occurrence Rates`);
     Data = data;
   }
 
@@ -533,7 +533,7 @@ class SegmentOccuranceFigure: ExperimentContent {
 
 class SegmentGroupedFigure: ExperimentContent {
   Constructor(ExperimentData data) {
-    super.Constructor(data, "Segment Occurance Rates (by partition)");
+    super.Constructor(data, `Segment Occurance Rates (by partition)`);
   }
 
   override GetBody(ContentStyle style) = new SegmentFrequencyChart(Data, true).ShowChart(style);
@@ -543,7 +543,7 @@ class SegmentGroupedFigure: ExperimentContent {
 
 class PartitionFrequenciesFigure: ExperimentContent {
   Constructor(ExperimentData data) {
-    super.Constructor(data, "Partition Occurance Rates");
+    super.Constructor(data, `Partition Occurance Rates`);
   }
 
   override GetCaption(ContentStyle style) = SegmentOccuranceCaption(Data);
@@ -555,12 +555,12 @@ class PartitionFrequenciesFigure: ExperimentContent {
 
 class SegmentalChangeFigure: ResultsFigureBase {
   Constructor(RunResultsThread results) {
-    super.Constructor("Transition Rates between Partitions", results);
+    super.Constructor(`Transition Rates between Partitions`, results);
   }
 
   override GetCaption(ContentStyle style) = Span {
-    "The area of the circles is proportional to the estimated equilibrium frequencies. ";
-    "The width of the lines is proportional to the estimated rates. ";
+    `The area of the circles is proportional to the estimated equilibrium frequencies. `;
+    `The width of the lines is proportional to the estimated rates. `;
   };
 
   override GetBody(ContentStyle style) = new CalcRatesClass(Results.Data, Results).PartitionDiagram(style);
@@ -666,14 +666,14 @@ class AlignmentsFigure: Content {
   var ExperimentResults Results;
 
   Constructor(ExperimentResults results) {
-    super.Constructor("Alignment categories", results);
+    super.Constructor(`Alignment categories`, results);
     Results = results;
   }
 
   override GetCaption(ContentStyle style) = Span {
-   "All cognate categories showing the number of alignments to reach the ";
+   `All cognate categories showing the number of alignments to reach the `;
    CutoffPercent;
-   " credible interval. ";
+   ` credible interval. `;
   };
 
   override GetBody(ContentStyle style) = Block {
