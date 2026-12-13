@@ -19,9 +19,9 @@ Run it with
 
     python3 tkf91_reference.py
 
-It makes six checks, five on a three-taxon case and one on a two-taxon
-case, and then writes the data files
-that the C++ tests read:
+It makes seven checks, five on a three-taxon case, one on a two-taxon
+case and one on gamma-distributed substitution rates, and then writes the
+data files that the C++ tests read:
 
     toy3.json            every column-ordered alignment of the toy sequences,
                          one "word" per alignment
@@ -32,6 +32,11 @@ that the C++ tests read:
                          on the tree of the taxa that the word has
     toy5.json            a five-taxon case for the test of the topology move
                          (that test needs no reference values)
+    toy3_gamma_reference.txt, toy4_gamma_reference.txt
+                         as toy3_reference.txt and toy4_reference.txt, with
+                         gamma-distributed substitution rates. The first
+                         lines give the shape parameter, the number of
+                         categories and the rates of the categories.
     branch_factors_reference.txt
                          B, E, H and N of equation (1) for a grid of rates
                          and branch lengths, computed with 300 digits
@@ -59,6 +64,19 @@ The checks are:
      its first descendant.) With three or more taxa no order of the
      columns has probability zero, because a link can be alive at an
      interior node without a residue below it.
+
+  7. Gamma-distributed substitution rates (Yang 1994). A column of the
+     alignment has the rate of one of K categories, each with probability
+     1/K, and the rate multiplies the substitution rate of the column on
+     every branch. The insertion and deletion rates do not change.
+     (a) The rates of the categories for alpha = 0.5 and K = 4 are the
+         published ones, and they have mean one.
+     (b) chain(...) with the weight of every event averaged over the
+         categories equals the average of chain(...) over every way of
+         giving one category to each column.
+     (c) The sum of chain(...) over all column-ordered alignments is the
+         same for every root tip and order of the descendants, and so is
+         the probability of every homology structure.
 
 Checks 4 and 5 are the reason a state of the MCMC is a column-ordered
 alignment (see UpdateAlignment.hpp), and the reason the C++ code fixes the
@@ -90,6 +108,69 @@ def branch_factors(lam, mu, t, digits=300):
         return B, E, H, N
 
 
+def incomplete_gamma(a, x):
+    """The regularized incomplete gamma function P(a, x): the probability
+    that a gamma variable with shape a and rate 1 is less than x. By the
+    series for x < a + 1 and by the continued fraction otherwise."""
+    if x <= 0.0:
+        return 0.0
+    lead = math.exp(a * math.log(x) - x - math.lgamma(a))
+    if x < a + 1.0:
+        term = 1.0 / a
+        total = term
+        n = a
+        while abs(term) > abs(total) * 1e-17:
+            n += 1.0
+            term *= x / n
+            total += term
+        return total * lead
+    tiny = 1e-300
+    b = x + 1.0 - a
+    c = 1.0 / tiny
+    d = 1.0 / b
+    h = d
+    for i in range(1, 100000):
+        an = -i * (i - a)
+        b += 2.0
+        d = an * d + b
+        d = tiny if abs(d) < tiny else d
+        c = b + an / c
+        c = tiny if abs(c) < tiny else c
+        d = 1.0 / d
+        delta = d * c
+        h *= delta
+        if abs(delta - 1.0) < 1e-16:
+            break
+    return 1.0 - lead * h
+
+
+def gamma_rates(alpha, ncat):
+    """The rates of ncat categories of equal probability for a gamma
+    distribution with shape alpha and mean one (Yang 1994): each rate is
+    the mean of the distribution over its category."""
+    def cdf(q):
+        return incomplete_gamma(alpha, alpha * q)
+
+    cuts = [0.0]
+    for i in range(1, ncat):
+        target = i / ncat
+        lo, hi = 0.0, 1.0
+        while cdf(hi) < target:
+            hi *= 2.0
+        for _ in range(200):
+            mid = 0.5 * (lo + hi)
+            if cdf(mid) < target:
+                lo = mid
+            else:
+                hi = mid
+        cuts.append(0.5 * (lo + hi))
+    # the mean over (q1, q2) of a gamma(alpha, alpha) variable, times the
+    # probability of the category, is P(alpha + 1, alpha q2) - P(alpha + 1, alpha q1)
+    upper = [incomplete_gamma(alpha + 1.0, alpha * q) for q in cuts[1:]] + [1.0]
+    lower = [0.0] + upper[:-1]
+    return [ncat * (u - l) for u, l in zip(upper, lower)]
+
+
 class Tree:
     """A tree with the TKF91 quantities for each branch.
 
@@ -102,9 +183,10 @@ class Tree:
     (Appendix A.1 of the paper), so the root has the largest number. The
     length of the branch above a node is brlen[names of the tips below the
     node, sorted and joined by commas]. The substitution model is
-    Jukes-Cantor on nstates states."""
+    Jukes-Cantor on nstates states. rates lists the substitution rates of
+    the rate categories; without it there is one category of rate one."""
 
-    def __init__(self, shape, brlen, lam, mu, nstates, root_tip=None):
+    def __init__(self, shape, brlen, lam, mu, nstates, root_tip=None, rates=None):
         self.children, self.leafname, self.leafset = [], [], []
 
         def build(x):
@@ -129,22 +211,28 @@ class Tree:
         self.ns = nstates
         self.pi = [1.0 / nstates] * nstates
         # B, E, H, N of equation (1); at the root the branch is infinitely long
-        self.B, self.E, self.H, self.N, self.P = [], [], [], [], []
+        # Pk[i][k] is the transition matrix of rate category k on the branch
+        # above node i; P[i] is that of the first category
+        self.rates = [1.0] if rates is None else list(rates)
+        self.B, self.E, self.H, self.N, self.P, self.Pk = [], [], [], [], [], []
         for i in range(self.n):
             if i == self.root:
                 B, E, H, N = lam / mu, 1.0, 0.0, 0.0
-                P = None
+                Pk = [None] * len(self.rates)
             else:
                 t = brlen[",".join(self.leafset[i])]
                 B, E, H, N = (float(z) for z in branch_factors(lam, mu, t))
-                e = math.exp(-nstates * t / (nstates - 1.0))
-                P = [[(1.0 / nstates + (1 - 1.0 / nstates) * e) if a == g else (1 - e) / nstates
-                      for g in range(nstates)] for a in range(nstates)]
+                Pk = []
+                for rate in self.rates:
+                    e = math.exp(-nstates * t * rate / (nstates - 1.0))
+                    Pk.append([[(1.0 / nstates + (1 - 1.0 / nstates) * e) if a == g else (1 - e) / nstates
+                                for g in range(nstates)] for a in range(nstates)])
             self.B.append(B)
             self.E.append(E)
             self.H.append(H)
             self.N.append(N)
-            self.P.append(P)
+            self.Pk.append(Pk)
+            self.P.append(Pk[0])
         # the nodes with an observed sequence: every tip, the root tip included
         self.tips = [i for i in range(self.n) if self.leafname[i] is not None]
         self.sub = []
@@ -168,6 +256,7 @@ def theorem1(tr, seqs):
     """seqs: dict leaf name -> list of states. Returns P(sequences).
     For a tree whose root is an unobserved node with two descendants."""
     assert tr.leafname[tr.root] is None
+    assert len(tr.rates) == 1, "Theorem 1 is used here without rate variation"
     leaves = tr.tips
     L = [len(seqs[tr.leafname[i]]) for i in leaves]
     k = len(leaves)
@@ -214,12 +303,16 @@ def theorem1(tr, seqs):
 
 # ------------------------------------------------------- Appendix C chain
 
-def events_for(tr, emit, chars):
+def events_for(tr, emit, chars, category=None):
     """All events that make the tips in emit, and only those, emit a residue.
 
     emit: frozenset of tip node numbers; chars: tip number -> state.
     Returns a list of (node where the link is born, set of nodes where it is
     alive, probability). With emit empty these are the silent events.
+
+    The probability is computed with the transition matrices of the rate
+    category that is given. Without a category it is the average over the
+    categories: the column has each rate with the same probability.
 
     A tip is observed: a link is alive there exactly when the column has a
     residue there. This holds for the root tip too, so no link is born at
@@ -240,7 +333,7 @@ def events_for(tr, emit, chars):
             res = [a | b for a in res for b in o]
         return res
 
-    def W(n, alive):
+    def W(n, alive, k):
         if tr.leafname[n] is not None:
             res = [1.0 if a == chars[n] else 0.0 for a in A]
         else:
@@ -249,22 +342,29 @@ def events_for(tr, emit, chars):
             if c not in alive:
                 res = [x * tr.E[c] for x in res]
             else:
-                wc = W(c, alive)
-                res = [res[a] * sum((tr.H[c] * tr.P[c][a][g] + tr.N[c] * tr.pi[g]) * wc[g] for g in A) for a in A]
+                wc = W(c, alive, k)
+                res = [res[a] * sum((tr.H[c] * tr.Pk[c][k][a][g] + tr.N[c] * tr.pi[g]) * wc[g] for g in A) for a in A]
         return res
 
+    cats = range(len(tr.rates)) if category is None else [category]
     for r in range(tr.n):
         if emit - tr.sub[r]:
             continue
         for alive in alive_sets(r):
-            w = W(r, alive)
-            p = tr.B[r] * sum(tr.pi[a] * w[a] for a in A)
+            p = 0.0
+            for k in cats:
+                w = W(r, alive, k)
+                p += tr.B[r] * sum(tr.pi[a] * w[a] for a in A) / len(cats)
             out.append((r, alive, p))
     return out
 
 
-def chain(tr, columns):
+def chain(tr, columns, categories=None):
     """Probability of one alignment with its columns in the given order.
+
+    categories, if given, lists one rate category for each column, and the
+    result is the probability given those categories. Without it every
+    column has each of the categories with the same probability.
 
     columns: list of dict tip name -> state (only the tips with a residue
     in that column). The state of the chain is the set S of nodes at which
@@ -305,10 +405,10 @@ def chain(tr, columns):
         return total
 
     dist = closure({frozenset(range(tr.n)): tr.immortal()})
-    for col in columns:
+    for j, col in enumerate(columns):
         emit = frozenset(name2leaf[x] for x in col)
         chars = {name2leaf[x]: s for x, s in col.items()}
-        evs = events_for(tr, emit, chars)
+        evs = events_for(tr, emit, chars, None if categories is None else categories[j])
         nxt = {}
         for S, a in dist.items():
             for ev in evs:
@@ -362,7 +462,7 @@ def structure_key(cols, names):
 
 # ------------------------------------------------------- trees by rule
 
-def tip_rooted(adj, taxa, names, lam, mu, nstates, root=None, swap=()):
+def tip_rooted(adj, taxa, names, lam, mu, nstates, root=None, swap=(), rates=None):
     """The tree for the taxa in taxa, as the C++ code holds it.
 
     adj describes the unrooted tree of all the taxa: node -> {neighbor:
@@ -403,13 +503,14 @@ def tip_rooted(adj, taxa, names, lam, mu, nstates, root=None, swap=()):
     (nb,) = adj[root]
     shape, length = build(nb, root)
     brlen[",".join(below(shape))] = length
-    return Tree(shape, brlen, lam, mu, nstates, root_tip=root), brlen
+    return Tree(shape, brlen, lam, mu, nstates, root_tip=root, rates=rates), brlen
 
 
 # ------------------------------------------------------------------ main
 
 # The three-taxon case. The unrooted tree has one interior node, x.
 LAMBDA, MU, NSTATES = 0.6, 1.1, 4
+ALPHA, NCAT = 0.5, 4        # gamma-distributed substitution rates, for check 7
 NAMES = ["A", "B", "C"]
 SEQS = {"A": [0, 1], "B": [1], "C": [2, 1]}
 ADJ = {"A": {"x": 0.45}, "B": {"x": 0.35}, "C": {"x": 0.2},
@@ -572,6 +673,51 @@ def main():
     print(f"  {nzero} of {len(alns2)} alignments have probability zero, the ones in which a column")
     print("  with A only is followed directly by a column with B only:", "PASS" if good else "FAIL")
 
+    print()
+    print("Check 7: gamma-distributed substitution rates")
+    rates = gamma_rates(ALPHA, NCAT)
+    published = [0.0334, 0.2519, 0.8203, 2.8944]       # Yang (1994), alpha = 0.5, four categories
+    good = (abs(sum(rates) / NCAT - 1.0) < 1e-12 and all(abs(r - q) < 5e-5 for r, q in zip(rates, published))
+            and gamma_rates(3.7, 1) == [1.0])
+    ok = ok and good
+    print(f"  (a) rates for alpha = {ALPHA}, {NCAT} categories: " + " ".join(f"{r:.6f}" for r in rates) +
+          f"   mean {sum(rates) / NCAT:.12f}   {'PASS' if good else 'FAIL'}")
+    rates3 = gamma_rates(0.8, 3)
+    tr3, _ = tip_rooted(ADJ, NAMES, NAMES, LAMBDA, MU, NSTATES, rates=rates3)
+    worst = 0.0
+    picks = [a for a in alns if len(a) == 5][:3] + [a for a in alns if len(a) == 3][:3]
+    for a in picks:
+        mixed = chain(tr3, a)
+        brute = sum(chain(tr3, a, cats) for cats in itertools.product(range(3), repeat=len(a))) / 3 ** len(a)
+        worst = max(worst, abs(mixed / brute - 1.0))
+    good = worst < 1e-10
+    ok = ok and good
+    print(f"  (b) averaged events against every assignment of 3 categories to the columns, {len(picks)} alignments:"
+          f" largest relative difference = {worst:.1e}   {'PASS' if good else 'FAIL'}")
+    gtrees = {}
+    for root in NAMES:
+        others = tuple(x for x in NAMES if x != root)
+        for swap in ((), (others,)):
+            tr, _ = tip_rooted(ADJ, NAMES, NAMES, LAMBDA, MU, NSTATES, root=root, swap=swap, rates=rates)
+            gtrees[(root, bool(swap))] = {colstr(a, NAMES): chain(tr, a) for a in alns}
+    gref = gtrees[("A", False)]
+    sums = [sum(v.values()) for v in gtrees.values()]
+    ga = by_structure(gref)
+    dmax = max(abs(ga[k] / by_structure(gtrees[(root, False)])[k] - 1.0) for root in ("B", "C") for k in ga)
+    good = max(sums) / min(sums) - 1.0 < 1e-10 and dmax < 1e-10
+    ok = ok and good
+    print(f"  (c) sum of chain over all alignments = {sums[0]:.15e} for every root tip and order"
+          f" (largest relative difference {max(sums) / min(sums) - 1.0:.1e});")
+    print(f"      homology structures against root tips B and C: {dmax:.1e}   {'PASS' if good else 'FAIL'}")
+    nchanged = sum(1 for k in ref if abs(math.log(ref[k]) - math.log(gref[k])) > 1e-6)
+    print(f"      {nchanged} of {len(alns)} alignments have a different probability than without rate variation")
+
+    def gamma_header(f):
+        f.write("# Gamma-distributed substitution rates. The next lines are read by the tests.\n")
+        f.write(f"#gamma alpha {ALPHA!r} categories {NCAT}\n")
+        for k, r in enumerate(rates):
+            f.write(f"#rate {k} {r:.17g}\n")
+
     # data for the C++ tests: every ordered alignment is one word
     write_json(os.path.join(here, "toy3.json"), NAMES, NEWICK, brlen1, [(NAMES, a) for a in alns])
     with open(os.path.join(here, "toy3_reference.txt"), "w") as f:
@@ -581,6 +727,13 @@ def main():
         f.write("# by |, taxa A B C within a column) and the log of its probability.\n")
         for a in alns:
             f.write(f"{colstr(a, NAMES)} {math.log(ref[colstr(a, NAMES)]):.15f}\n")
+
+    with open(os.path.join(here, "toy3_gamma_reference.txt"), "w") as f:
+        f.write("# Written by tkf91_reference.py. Do not edit.\n")
+        f.write("# As toy3_reference.txt, with gamma-distributed substitution rates.\n")
+        gamma_header(f)
+        for a in alns:
+            f.write(f"{colstr(a, NAMES)} {math.log(gref[colstr(a, NAMES)]):.15f}\n")
 
     # the four-taxon case: the words lack taxa, so each has its own tree
     _, brlen4 = tip_rooted(ADJ4, NAMES4, NAMES4, LAMBDA, MU, NSTATES)
@@ -597,6 +750,14 @@ def main():
             assert chain(tr, cols) > 0.0, "choose test words with a probability greater than zero"
             f.write(f"{''.join(taxa)} {tr.leafname[tr.root]} {colstr(cols, taxa)} {math.log(chain(tr, cols)):.15f}\n")
     write_json(os.path.join(here, "toy4.json"), NAMES4, NEWICK4, brlen4, words4)
+    with open(os.path.join(here, "toy4_gamma_reference.txt"), "w") as f:
+        f.write("# Written by tkf91_reference.py. Do not edit.\n")
+        f.write("# As toy4_reference.txt, with gamma-distributed substitution rates.\n")
+        gamma_header(f)
+        for cols in WORDS4:
+            taxa = [x for x in NAMES4 if any(x in c for c in cols)]
+            tr, _ = tip_rooted(ADJ4, taxa, NAMES4, LAMBDA, MU, NSTATES, rates=rates)
+            f.write(f"{''.join(taxa)} {tr.leafname[tr.root]} {colstr(cols, taxa)} {math.log(chain(tr, cols)):.15f}\n")
 
     # the five-taxon case
     _, brlen5 = tip_rooted(ADJ5, NAMES5, NAMES5, LAMBDA, MU, NSTATES)
@@ -620,7 +781,7 @@ def main():
                     vals = branch_factors(lam, mu, t)
                     f.write(f"{lam!r} {mu!r} {t!r} " + " ".join(f"{v:.20e}" for v in vals) + "\n")
     print()
-    print("wrote toy3.json, toy3_reference.txt, toy4.json, toy4_reference.txt, toy5.json and branch_factors_reference.txt")
+    print("wrote toy3.json, toy4.json, toy5.json, the four reference files for toy3 and toy4, and branch_factors_reference.txt")
     print("ALL CHECKS PASSED" if ok else "SOME CHECKS FAILED")
     return 0 if ok else 1
 

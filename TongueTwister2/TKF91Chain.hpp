@@ -52,7 +52,16 @@ namespace TKF91 {
    one path. Both are built on this class, so that they use the same tree
    coordinates, the same factors and the same event weights.
 
-   The tree is rooted at a tip (see Tree.hpp). */
+   The tree is rooted at a tip (see Tree.hpp).
+
+   With gamma-distributed substitution rates (ParameterGammaShape) a
+   column of the alignment has the rate of one category, each category
+   with the same probability. The rate applies to the substitutions of the
+   column on every branch. It does not change the insertion and deletion
+   factors, so it does not change which events there are, only the weight
+   of an event that emits a column: the weight is the average, over the
+   categories, of the weight computed with the transition matrices of the
+   category. */
 class TKF91Chain {
 
     protected:
@@ -82,9 +91,20 @@ class TKF91Chain {
 
                                         // the events that emit a column (emitMask) or are silent (emitMask 0)
         void                            buildEventTable(uint64_t emitMask, size_t column, std::vector<TKF91Event>& out);
-                                        // fills fWork for the nodes of subtree(r) in aliveMask: the
-                                        // probability of what lies below a node, given the state at the node
-        void                            peel(int r, uint64_t aliveMask, size_t column);
+                                        // fills fWork for the nodes of subtree(r) in aliveMask, for one
+                                        // rate category: the probability of what lies below a node,
+                                        // given the state at the node
+        void                            peel(int r, uint64_t aliveMask, size_t column, size_t category);
+                                        // the part of fWork for one node and one rate category
+        double*                         fAt(size_t category, size_t node)
+            {
+            return fWork.data() + (category * numNodes + node) * numStates;
+            }
+                                        // the transition matrix of one rate category for the branch above a node
+        const double*                   tiMatrixAt(size_t category, size_t node) const
+            {
+            return poTiMatrix[node * numCategories + category];
+            }
                                         // The legality condition of the chain: an event can happen
                                         // in a state only if a link may still be born at its birth
                                         // node. That node is the only one that has to be tested.
@@ -124,6 +144,7 @@ class TKF91Chain {
         size_t                          numNodes;
         size_t                          numStates;
         size_t                          numSegments;
+        size_t                          numCategories;   // rate categories of the substitution process
 
                                         // TKF91 factors of the branch above each node, post-order indexed
         double                          insertionRate;            // lambda
@@ -147,14 +168,14 @@ class TKF91Chain {
         std::vector<uint64_t>           poSubtree;       // bitmask of subtree(n)
         std::vector<uint64_t>           poDisjointLower; // disjoint from n and ordered below it
         std::vector<double>             poBranchLength;  // length of the branch above n
-        std::vector<double*>            poTiMatrix;      // transition matrix for the branch above n
+        std::vector<double*>            poTiMatrix;      // transition matrices for the branch above n, one for each rate category
 
                                         // columns of the alignment and the silent events
         std::vector<uint64_t>           columnEmit;      // emitting tips, as a post-order bitmask
         std::vector<TKF91Event>         silentEvents;
 
                                         // scratch, reused across calls
-        std::vector<double>             fWork;           // numNodes * numStates
+        std::vector<double>             fWork;           // numCategories * numNodes * numStates
 
     private:
         void                            initializeTopology(void);

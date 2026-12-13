@@ -19,7 +19,7 @@ class TransitionProbabilitiesCpu : public TransitionProbabilities {
 
     public:
                                             TransitionProbabilitiesCpu(void) = delete;
-                                            TransitionProbabilitiesCpu(ThreadPool* p, ParameterTree* t, Ctmc* sm, size_t cleanupFrequency = 100);
+                                            TransitionProbabilitiesCpu(ThreadPool* p, ParameterTree* t, Ctmc* sm, ParameterGammaShape* g, size_t cleanupFrequency = 100);
                                            ~TransitionProbabilitiesCpu(void) override;
         
                                             // lookup transition matrix by branch length
@@ -73,6 +73,7 @@ class TransitionProbabilitiesCpu : public TransitionProbabilities {
         std::vector<uint64_t>               newEntriesThisProposal;
         std::vector<uint64_t>               usedKeysBuffer;
         std::vector<uint64_t>               keysToEraseBuffer;
+        std::vector<double>                 lengthsBuffer;
         
                                             // static constants
         static const size_t                 CALCULATOR_SHRINK_FREQUENCY = 100;

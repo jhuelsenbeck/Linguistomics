@@ -221,6 +221,8 @@ void UserSettings::readCommandLineArguments(int argc, char* argv[]) {
     mappingFrequency    = program.get<int>("-h");
     checkPointFrequency = program.get<int>("-cp");
     numRateCategories   = program.get<int>("-g");
+    if (numRateCategories < 1 || numRateCategories > maxNumRateCategories)
+        Msg::error("The number of gamma rate categories must be between 1 and " + std::to_string(maxNumRateCategories));
     numIndelCategories  = program.get<int>("-i");
     firstBurnLength     = program.get<int>("-fb");
     preburninLength     = program.get<int>("-pbl");
@@ -334,6 +336,14 @@ void UserSettings::readJsonSettings(void) {
             estimateTopology = true;
         else
             Msg::error("Unknown option" + res);
+        }
+
+    it = j.find("GammaCategories");
+    if (it != j.end())
+        {
+        numRateCategories = j["GammaCategories"];
+        if (numRateCategories < 1 || numRateCategories > maxNumRateCategories)
+            Msg::error("The number of gamma rate categories must be between 1 and " + std::to_string(maxNumRateCategories));
         }
 
     it = j.find("BrlenPriorVal");
@@ -464,7 +474,10 @@ void UserSettings::print(void) {
         std::cout << "   * Branch length constraints               = unconstrained" << std::endl;
     else
         std::cout << "   * Branch length constraints               = constant rate (clock)" << std::endl;
-    //std::cout << "   * Number of gamma rate categories         = " << numRateCategories << std::endl;
+    if (numRateCategories == 1)
+        std::cout << "   * Substitution rates across columns       = equal" << std::endl;
+    else
+        std::cout << "   * Substitution rates across columns       = gamma, " << numRateCategories << " categories" << std::endl;
     //std::cout << "   * Number of gamma indel categories        = " << numIndelCategories << std::endl;
     std::cout << "   * Branch length prior parameter           = " << branchLengthLambda << std::endl;
     if (seed == 0)

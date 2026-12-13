@@ -28,7 +28,7 @@ class TransitionProbabilitiesGpu : public TransitionProbabilities {
 
     public:
                                             TransitionProbabilitiesGpu(void) = delete;
-                                            TransitionProbabilitiesGpu(ThreadPool* p, ParameterTree* t, Ctmc* sm, size_t cleanupFrequency = 100);
+                                            TransitionProbabilitiesGpu(ThreadPool* p, ParameterTree* t, Ctmc* sm, ParameterGammaShape* g, size_t cleanupFrequency = 100);
                                            ~TransitionProbabilitiesGpu(void) override;
         
                                             // lookup transition matrix by branch length
@@ -92,6 +92,7 @@ class TransitionProbabilitiesGpu : public TransitionProbabilities {
         std::vector<uint64_t>               newEntriesThisProposal;
         std::vector<uint64_t>               usedKeysBuffer;
         std::vector<uint64_t>               keysToEraseBuffer;
+        std::vector<double>                 lengthsBuffer;
         std::vector<double>                 batchBranchLengths;
         std::vector<DoubleMatrix*>          batchOutputs;
         

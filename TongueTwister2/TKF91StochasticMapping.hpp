@@ -28,6 +28,7 @@ struct MappedEvent {
 struct MappedLineage {
 
     int                 column;         // alignment column, or -1 if silent
+    int                 rateCategory;   // rate category of the lineage (0 when there is no rate variation)
     std::vector<char>   presence;       // presence[nodePostOrderIndex] = 0/1
     std::vector<int>    nodeState;      // state at each alive node, -1 elsewhere
 };
@@ -110,6 +111,8 @@ class TKF91StochasticMapping : public TKF91Chain {
         RandomVariable*                 randomVariable;
 
         std::vector<double>             rateMatrix;        // Q, row-major from x to
+        double                          lineageRate;       // substitution rate of the lineage being drawn
+        std::vector<double>             categoryWork;      // weight of a lineage under each rate category
         bool                            rateMatrixIsReversible;
 
                                         // one event table per column

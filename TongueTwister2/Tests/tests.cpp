@@ -8,6 +8,7 @@
 
    usage: tt2tests <test> toy3.json toy3_reference.txt
           tt2tests subtrees toy4.json toy4_reference.txt
+          tt2tests gammashape toy3.json toy3_gamma_reference.txt
           tt2tests topology toy5.json
           tt2tests branchfactors branch_factors_reference.txt
 
@@ -56,6 +57,23 @@
    cut off at nine decimal places, so a matrix that was computed for a
    length that differs in the tenth place can be used again.
 
+   The tests "likelihood", "alignment" and "subtrees" can also be run with
+   toy3_gamma_reference.txt and toy4_gamma_reference.txt. Those files give
+   a shape parameter and a number of rate categories in their first lines,
+   and their values are for gamma-distributed substitution rates. The
+   model is then made with that number of categories.
+
+   The test "gammashape" needs one of those files. It checks
+
+     - the rates of the categories against the values in the file;
+     - the move on the shape parameter (UpdateGammaShape) with the prior
+       alone as the target, and its draw from the prior, against the
+       exact mean, variance and one quantile of the prior;
+     - the move with the data, everything else held fixed, against the
+       posterior of the shape parameter found by numerical integration,
+       and the likelihood the chain carries along against the likelihood
+       computed from nothing.
+
    The test "branchfactors" does not use the toy case. It compares B, E, H
    and N of TKF91BranchFactors.hpp with values computed with 300 digits,
    for a grid of rates and branch lengths that includes very short branches
@@ -79,6 +97,7 @@
 #include "Model.hpp"
 #include "Node.hpp"
 #include "ParameterAlignment.hpp"
+#include "ParameterGammaShape.hpp"
 #include "ParameterIndelRates.hpp"
 #include "ParameterTree.hpp"
 #include "RandomVariable.hpp"
@@ -88,10 +107,41 @@
 #include "Tree.hpp"
 #include "UpdateAlignment.hpp"
 #include "UpdateBranchLength.hpp"
+#include "UpdateGammaShape.hpp"
 #include "UpdateIndelRates.hpp"
 #include "UpdateManager.hpp"
 #include "UpdateTopology.hpp"
 #include "UserSettings.hpp"
+
+/* Gamma-distributed substitution rates, when the reference file asks for
+   them: the shape parameter, the number of categories and the rates of
+   the categories as computed by tkf91_reference.py. */
+static double               testAlpha = 0.0;
+static int                  testNumCategories = 1;
+static std::vector<double>  testRates;
+
+/* Read the lines "#gamma alpha <a> categories <K>" and "#rate <k> <r>" of
+   a reference file. A file without them is for one rate. */
+static void readGammaHeader(const std::string& fileName) {
+
+    std::ifstream ifs(fileName);
+    std::string line;
+    while (std::getline(ifs, line))
+        {
+        std::istringstream is(line);
+        std::string word, key1, key2;
+        is >> word;
+        if (word == "#gamma")
+            is >> key1 >> testAlpha >> key2 >> testNumCategories;
+        else if (word == "#rate")
+            {
+            size_t k = 0;
+            double r = 0.0;
+            if (is >> k >> r)
+                testRates.push_back(r);
+            }
+        }
+}
 
 /* The names of the leaves below a node, sorted and separated by commas.
    This is the key of a branch in the "TestBrlens" entry of the JSON file. */
@@ -163,7 +213,9 @@ static std::map<std::string,double> readReference(const std::string& fileName) {
 }
 
 /* Set the branch lengths and the insertion and deletion rates to the
-   values in the JSON file ("TestBrlens", "TestLambda", "TestMu"). */
+   values in the JSON file ("TestBrlens", "TestLambda", "TestMu"), and
+   the gamma shape parameter, if the model has one, to the value in the
+   reference file. */
 static bool setTestValues(Model& model) {
 
     JsonData& jd = JsonData::jsonInstance();
@@ -187,6 +239,12 @@ static bool setTestValues(Model& model) {
     indelParm->setInsertionRate(jd.getValue<double>("TestLambda"));
     indelParm->setDeletionRate(jd.getValue<double>("TestMu"));
     indelParm->keep();
+    ParameterGammaShape* gammaParm = model.findParameter<ParameterGammaShape>();
+    if (gammaParm != nullptr)
+        {
+        gammaParm->setShape(testAlpha);
+        gammaParm->keep();
+        }
     model.getTiProbs()->updateAllBranches();
     model.getTiProbs()->keep();
     return true;
@@ -939,6 +997,203 @@ static bool testTopology(Model& model, RandomVariable& rng) {
     return passed;
 }
 
+/* Test "gammashape": see the comment at the top of the file. */
+static bool testGammaShape(Model& model, RandomVariable& rng) {
+
+    ParameterGammaShape* gammaParm = model.findParameter<ParameterGammaShape>();
+    if (gammaParm == nullptr)
+        {
+        std::cout << "The reference file does not ask for gamma-distributed rates" << std::endl;
+        return false;
+        }
+    bool passed = true;
+    UpdateGammaShape move(&model, &rng, gammaParm);
+    UpdateManager manager(&model, &rng);
+    TransitionProbabilities* tiProbs = model.getTiProbs();
+
+    // 1. the rates of the categories
+    {
+    const std::vector<double>& rates = gammaParm->getRates();
+    double maxDiff = 0.0, mean = 0.0;
+    for (size_t k=0; k<rates.size(); k++)
+        {
+        mean += rates[k] / rates.size();
+        if (k < testRates.size())
+            maxDiff = std::max(maxDiff, std::fabs(rates[k] - testRates[k]));
+        }
+    std::cout << "   Rates of the " << rates.size() << " categories for alpha = " << gammaParm->getShape() << ":";
+    for (double r : rates)
+        std::cout << " " << r;
+    std::cout << std::endl;
+    std::cout << "      largest difference from the reference rates: " << maxDiff << " (limit 1e-9)" << std::endl;
+    std::cout << "      mean rate minus one: " << (mean - 1.0) << " (limit 1e-12)" << std::endl;
+    if (rates.size() != testRates.size() || !(maxDiff < 1.0e-9) || !(std::fabs(mean - 1.0) < 1.0e-12))
+        passed = false;
+
+    // the rates over the range of the shape parameter
+    double worstMean = 0.0;
+    bool ordered = true;
+    for (double alpha = ParameterGammaShape::minShape; alpha <= ParameterGammaShape::maxShape; alpha *= 1.07)
+        {
+        gammaParm->setShape(alpha);
+        const std::vector<double>& r = gammaParm->getRates();
+        double m = 0.0;
+        for (size_t k=0; k<r.size(); k++)
+            {
+            m += r[k] / r.size();
+            if (!(r[k] >= 0.0) || (k > 0 && !(r[k] > r[k-1])))
+                ordered = false;
+            }
+        worstMean = std::max(worstMean, std::fabs(m - 1.0));
+        }
+    gammaParm->restore();
+    std::cout << "      alpha from " << ParameterGammaShape::minShape << " to " << ParameterGammaShape::maxShape
+              << ": rates increase with the category: " << (ordered ? "yes" : "no")
+              << ", largest |mean rate - 1|: " << worstMean << " (limit 1e-9)" << std::endl;
+    if (ordered == false || !(worstMean < 1.0e-9))
+        passed = false;
+    }
+
+    // the prior: exponential with rate lambda between a and b
+    const double lambda = gammaParm->getPriorRate();
+    const double a = ParameterGammaShape::minShape, b = ParameterGammaShape::maxShape;
+    const double ea = std::exp(-lambda * a), eb = std::exp(-lambda * b);
+    const double exactMean = (a * ea - b * eb) / (ea - eb) + 1.0 / lambda;
+    const double exactSecond = (a * a * ea - b * b * eb) / (ea - eb) + 2.0 * exactMean / lambda;
+    const double exactVar = exactSecond - exactMean * exactMean;
+    const double quantilePoint = 0.2;
+    const double exactBelow = (ea - std::exp(-lambda * quantilePoint)) / (ea - eb);
+
+    // 2. the move, and the draw from the prior, with the prior alone as the target
+    for (int which=0; which<2; which++)
+        {
+        // The limits below are about five standard deviations of the
+        // estimates for the move, which is run with a wide step (3 on the
+        // log scale) so that the chain forgets its past quickly.
+        const long numIterations = (which == 0) ? 2000000 : 300000;
+        const double usualTuning = move.getTuningParameter();
+        if (which == 0)
+            move.setUpdateTuningParameter(0, 3.0);
+        RunningMoments m;
+        double below = 0.0, maxSum = 0.0;
+        long numAccepted = 0;
+        double curLnP = gammaParm->lnPriorProbability();
+        for (long n=0; n<numIterations; n++)
+            {
+            double lnProposalRatio = (which == 0) ? move.update() : move.updateFromPrior();
+            double newLnP = gammaParm->lnPriorProbability();
+            if (which == 1)
+                maxSum = std::max(maxSum, std::fabs((newLnP - curLnP) + lnProposalRatio));
+            if (std::log(rng.uniformRv()) < (newLnP - curLnP) + lnProposalRatio)
+                {
+                gammaParm->keep();
+                curLnP = newLnP;
+                numAccepted++;
+                }
+            else
+                gammaParm->restore();
+            m.add(gammaParm->getShape());
+            if (gammaParm->getShape() < quantilePoint)
+                below += 1.0 / numIterations;
+            }
+        std::cout << "   " << ((which == 0) ? "The move" : "The draw from the prior") << " with the prior alone as the target, " << numIterations << " iterations" << std::endl;
+        std::cout << "      acceptance rate: " << static_cast<double>(numAccepted) / numIterations << std::endl;
+        std::cout << "      mean of alpha: " << m.mean() << ", exact " << exactMean << " (limit 0.01)" << std::endl;
+        std::cout << "      variance of alpha: " << m.variance() << ", exact " << exactVar << " (limit 0.02)" << std::endl;
+        std::cout << "      fraction below " << quantilePoint << ": " << below << ", exact " << exactBelow << " (limit 0.005)" << std::endl;
+        if (!(std::fabs(m.mean() - exactMean) < 0.01) || !(std::fabs(m.variance() - exactVar) < 0.02) || !(std::fabs(below - exactBelow) < 0.005))
+            passed = false;
+        move.setUpdateTuningParameter(0, usualTuning);
+        if (which == 1)
+            {
+            std::cout << "      largest |log prior ratio + log proposal ratio|: " << maxSum << " (limit 1e-9)" << std::endl;
+            if (!(maxSum < 1.0e-9) || numAccepted != numIterations)
+                passed = false;
+            }
+        }
+
+    // The likelihood of the present state, computed from nothing.
+    auto freshLnLikelihood = [&]() {
+        tiProbs->updateAllBranches();
+        tiProbs->keep();
+        model.markAllCognatesDirty();
+        double lnL = model.lnLikelihood();
+        model.keepLikelihoodCache();
+        return lnL;
+    };
+
+    // 3a. the posterior of alpha by numerical integration over log alpha
+    double exactPostMean = 0.0, exactPostBelowOne = 0.0;
+    {
+    const int numPoints = 400;
+    const double lnA = std::log(a), lnB = std::log(b);
+    const double h = (lnB - lnA) / numPoints;
+    std::vector<double> x(numPoints), lnW(numPoints);
+    double maxLnW = -1.0e300;
+    for (int i=0; i<numPoints; i++)
+        {
+        x[i] = std::exp(lnA + (i + 0.5) * h);
+        gammaParm->setShape(x[i]);
+        gammaParm->keep();
+        // the density of log alpha: likelihood times prior times alpha
+        lnW[i] = freshLnLikelihood() + gammaParm->lnPriorProbability() + std::log(x[i]);
+        maxLnW = std::max(maxLnW, lnW[i]);
+        }
+    double sum = 0.0;
+    for (int i=0; i<numPoints; i++)
+        {
+        double w = std::exp(lnW[i] - maxLnW);
+        sum += w;
+        exactPostMean += w * x[i];
+        if (x[i] < 1.0)
+            exactPostBelowOne += w;
+        }
+    exactPostMean /= sum;
+    exactPostBelowOne /= sum;
+    }
+
+    // 3b. the move with the data, everything else held fixed
+    {
+    gammaParm->setShape(testAlpha);
+    gammaParm->keep();
+    double curLnL = freshLnLikelihood();
+    double curLnP = model.lnPrior();
+    const long numIterations = 100000;
+    double mean = 0.0, belowOne = 0.0, maxLnLDifference = 0.0;
+    long numAccepted = 0;
+    for (long n=0; n<numIterations; n++)
+        {
+        double lnProposalRatio = move.update();
+        manager.updateDependants(&move);
+        double newLnL = model.lnLikelihood();
+        double newLnP = model.lnPrior();
+        if (std::log(rng.uniformRv()) < (newLnL - curLnL) + (newLnP - curLnP) + lnProposalRatio)
+            {
+            curLnL = newLnL;
+            curLnP = newLnP;
+            manager.accept(&move);
+            numAccepted++;
+            }
+        else
+            manager.reject(&move);
+        mean += gammaParm->getShape() / numIterations;
+        if (gammaParm->getShape() < 1.0)
+            belowOne += 1.0 / numIterations;
+        if (n % 5000 == 0)
+            maxLnLDifference = std::max(maxLnLDifference, std::fabs(freshLnLikelihood() - curLnL));
+        }
+    std::cout << "   The move with the data, " << numIterations << " iterations" << std::endl;
+    std::cout << "      acceptance rate: " << static_cast<double>(numAccepted) / numIterations << std::endl;
+    std::cout << "      posterior mean of alpha: " << mean << ", by numerical integration " << exactPostMean << " (limit 5% of the value)" << std::endl;
+    std::cout << "      posterior probability that alpha is below 1: " << belowOne << ", by numerical integration " << exactPostBelowOne << " (limit 0.01)" << std::endl;
+    std::cout << "      largest difference between the likelihood carried along and computed from nothing: " << maxLnLDifference << " (limit 1e-6)" << std::endl;
+    if (!(std::fabs(mean - exactPostMean) < 0.05 * exactPostMean) || !(std::fabs(belowOne - exactPostBelowOne) < 0.01) || !(maxLnLDifference < 1.0e-6))
+        passed = false;
+    }
+
+    return passed;
+}
+
 /* Test "branchfactors": each line of the reference file has lambda, mu
    and the branch length, then B, E, H and N to 21 digits. */
 static bool testBranchFactors(const std::string& fileName) {
@@ -988,6 +1243,7 @@ int main(int argc, char* argv[]) {
         {
         std::cout << "usage: tt2tests <likelihood|alignment|branchprior|indelrates> toy3.json toy3_reference.txt" << std::endl;
         std::cout << "       tt2tests subtrees toy4.json toy4_reference.txt" << std::endl;
+        std::cout << "       tt2tests gammashape toy3.json toy3_gamma_reference.txt" << std::endl;
         std::cout << "       tt2tests topology toy5.json" << std::endl;
         std::cout << "       tt2tests branchfactors branch_factors_reference.txt" << std::endl;
         return 1;
@@ -1006,6 +1262,17 @@ int main(int argc, char* argv[]) {
         return 1;
         }
 
+    // a reference file can ask for gamma-distributed substitution rates
+    if (argc == 4)
+        readGammaHeader(argv[3]);
+    const bool withGamma = (testNumCategories > 1);
+    if (withGamma == true)
+        {
+        UserSettings::userSettings().setNumRateCategories(testNumCategories);
+        std::cout << "   Gamma-distributed substitution rates: alpha = " << testAlpha << ", " << testNumCategories << " categories" << std::endl;
+        }
+    const std::string suffix = (withGamma == true) ? " (gamma rates)" : "";
+
     // make the model and set the tree and the rates to the test values
     ThreadPool pool;
     RandomVariable rng(20031);
@@ -1016,15 +1283,17 @@ int main(int argc, char* argv[]) {
 
     bool passed = false;
     if (test == "likelihood")
-        passed = report("likelihood of every alignment", testLikelihood(model, ref));
+        passed = report("likelihood of every alignment" + suffix, testLikelihood(model, ref));
     else if (test == "alignment")
-        passed = report("alignment move", testAlignmentMove(model, rng, ref));
+        passed = report("alignment move" + suffix, testAlignmentMove(model, rng, ref));
+    else if (test == "gammashape")
+        passed = report("gamma shape parameter and its move", testGammaShape(model, rng));
     else if (test == "branchprior")
         passed = report("branch-length draw from the prior", testBranchPrior(model, rng));
     else if (test == "indelrates")
         passed = report("indel-rate moves", testIndelRates(model, rng));
     else if (test == "subtrees")
-        passed = report("trees of words that lack taxa", testSubtrees(model, rng, argv[3]));
+        passed = report("trees of words that lack taxa" + suffix, testSubtrees(model, rng, argv[3]));
     else if (test == "topology")
         passed = report("topology move", testTopology(model, rng));
     else

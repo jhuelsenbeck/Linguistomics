@@ -116,6 +116,7 @@ CORE_SRCS = \
     ParameterAlignment.cpp \
     ParameterExchangeabilities.cpp \
     ParameterFrequencies.cpp \
+    ParameterGammaShape.cpp \
     ParameterIndelRates.cpp \
     ParameterTree.cpp \
     Partition.cpp \
@@ -130,6 +131,7 @@ CORE_SRCS = \
     Subset.cpp \
     Threads.cpp \
     TKF91Chain.cpp \
+    TransitionProbabilities.cpp \
     TKF91StochasticMapping.cpp \
     TransitionMatrixMap.cpp \
     TransitionProbabilitiesCpu.cpp \
@@ -140,6 +142,7 @@ CORE_SRCS = \
     UpdateBranchLength.cpp \
     UpdateExchangeabilities.cpp \
     UpdateFrequencies.cpp \
+    UpdateGammaShape.cpp \
     UpdateIndelRates.cpp \
     UpdateManager.cpp \
     UpdateStatistics.cpp \
@@ -233,6 +236,9 @@ MathCache.o: MathCache.cpp MathCache.hpp Container.hpp
 LikelihoodCalculator.o: LikelihoodCalculator.cpp LikelihoodCalculator.hpp MathCache.hpp TKF91Chain.hpp
 TKF91Chain.o: TKF91Chain.cpp TKF91Chain.hpp TKF91BranchFactors.hpp
 TKF91StochasticMapping.o: TKF91StochasticMapping.cpp TKF91StochasticMapping.hpp TKF91Chain.hpp
+TransitionProbabilities.o: TransitionProbabilities.cpp TransitionProbabilities.hpp ParameterGammaShape.hpp
+ParameterGammaShape.o: ParameterGammaShape.cpp ParameterGammaShape.hpp
+UpdateGammaShape.o: UpdateGammaShape.cpp UpdateGammaShape.hpp ParameterGammaShape.hpp
 TransitionProbabilityCalculator.o: TransitionProbabilityCalculator.cpp TransitionProbabilityCalculator.hpp
 
 # Files that depend on Threads.hpp
@@ -276,6 +282,10 @@ test: $(TEST_TARGET)
 	./$(TEST_TARGET) alignment   $(TEST_DATA)
 	./$(TEST_TARGET) branchprior $(TEST_DATA)
 	./$(TEST_TARGET) indelrates  $(TEST_DATA)
+	./$(TEST_TARGET) likelihood  Tests/toy3.json Tests/toy3_gamma_reference.txt
+	./$(TEST_TARGET) subtrees    Tests/toy4.json Tests/toy4_gamma_reference.txt
+	./$(TEST_TARGET) alignment   Tests/toy3.json Tests/toy3_gamma_reference.txt
+	./$(TEST_TARGET) gammashape  Tests/toy3.json Tests/toy3_gamma_reference.txt
 	@echo "All tests passed"
 
 # the test program is every object file of the program except main.o

@@ -18,7 +18,8 @@ static const size_t MAX_BATCH_SIZE = 512;
 
 
 
-TransitionProbabilitiesGpu::TransitionProbabilitiesGpu(ThreadPool* p, ParameterTree* t, Ctmc* sm, size_t cleanupFreq) : 
+TransitionProbabilitiesGpu::TransitionProbabilitiesGpu(ThreadPool* p, ParameterTree* t, Ctmc* sm, ParameterGammaShape* g, size_t cleanupFreq) : 
+    TransitionProbabilities(g),
     pool(p),
     myTree(t),
     subModel(sm),
@@ -240,7 +241,18 @@ DoubleMatrix& TransitionProbabilitiesGpu::getTransitionProbability(double v) {
 void TransitionProbabilitiesGpu::keep(void) {
 
     map->keep();
+
+    // A change of the gamma shape parameter gives every branch new matrices
+    // and leaves all the old ones unused. They are removed now, not at the
+    // next regular cleanup: on a large data set a hundred such changes
+    // would otherwise hold a hundred copies of the matrices.
+    const bool replacedManyEntries = (gammaShape != nullptr && newEntriesThisProposal.size() * 4 > map->size());
     newEntriesThisProposal.clear();
+    if (replacedManyEntries == true)
+        {
+        cleanupOrphanedEntries();
+        cleanupCounter = 0;
+        }
     
     if (cleanupFrequency > 0)
         {
@@ -270,67 +282,53 @@ void TransitionProbabilitiesGpu::updateAllBranches(void) {
     // clear tracking at start of new proposal
     newEntriesThisProposal.clear();
     
-    // Scan all trees for branch lengths.
-    // For each branch length:
+    // Scan all trees for the lengths a matrix is needed for (every branch,
+    // for every rate category).
+    // For each length:
     //   - If entry doesn't exist, create it and track for restore
     //   - Mark the entry for update (backs up and adds to dirty list)
-    
-    std::vector<Tree*> allTrees;
-    myTree->getTrees(allTrees);
-    
-    for (Tree* t : allTrees)
+    collectLengths(myTree, lengthsBuffer);
+    for (double bl : lengthsBuffer)
         {
-        const std::vector<Node*>& dp = t->getPostOrder();
-        for (Node* p : dp)
+        // check if this length already has an entry
+        DoubleMatrix* matrix = map->find(bl);
+        if (matrix == nullptr)
             {
-            if (p != t->getRoot())
-                {
-                double bl = p->getBranchLength();
-                
-                // check if this branch length already has an entry
-                DoubleMatrix* matrix = map->find(bl);
-                if (matrix == nullptr)
-                    {
-                    // new branch length - create entry and track for restore
-                    uint64_t key = branchLengthToKey(bl);
-                    newEntriesThisProposal.push_back(key);
-                    map->getOrCreate(bl);
-                    }
-                
-                // mark for update (entry now guaranteed to exist)
-                map->markForUpdate(bl);
-                }
+            // new length - create entry and track for restore
+            uint64_t key = branchLengthToKey(bl);
+            newEntriesThisProposal.push_back(key);
+            map->getOrCreate(bl);
             }
+        
+        // mark for update (entry now guaranteed to exist)
+        map->markForUpdate(bl);
         }
-    
+        
+    // compute only the entries we marked
     computeDirtyMatrices();
 }
 
 void TransitionProbabilitiesGpu::updateBranch(void) {
 
+    // clear tracking at start of new proposal
     newEntriesThisProposal.clear();
     
-    std::vector<Tree*> allTrees;
-    myTree->getTrees(allTrees);
-    
-    for (Tree* t : allTrees)
+    // Scan all trees for any missing lengths.
+    // This handles the case where full tree branch changes propagate
+    // to subtrees via BranchMapping, resulting in new subtree branch lengths.
+    collectLengths(myTree, lengthsBuffer);
+    for (double bl : lengthsBuffer)
         {
-        const std::vector<Node*>& dp = t->getPostOrder();
-        for (Node* p : dp)
+        DoubleMatrix* matrix = map->find(bl);
+        if (matrix == nullptr)
             {
-            if (p != t->getRoot())
-                {
-                double bl = p->getBranchLength();
-                DoubleMatrix* matrix = map->find(bl);
-                if (matrix == nullptr)
-                    {
-                    uint64_t key = branchLengthToKey(bl);
-                    newEntriesThisProposal.push_back(key);
-                    
-                    matrix = map->getOrCreate(bl);
-                    subModel->computeTransitionProbs(bl, matrix, &singleCache);
-                    }
-                }
+            // track this new entry so we can remove it on restore.
+            uint64_t key = branchLengthToKey(bl);
+            newEntriesThisProposal.push_back(key);
+            
+            // new length - create and compute
+            matrix = map->getOrCreate(bl);
+            subModel->computeTransitionProbs(bl, matrix, &singleCache);
             }
         }
 }
@@ -340,21 +338,15 @@ void TransitionProbabilitiesGpu::rebuildFromTree(void) {
     map->clear();
     newEntriesThisProposal.clear();
     
-    std::vector<Tree*> allTrees;
-    myTree->getTrees(allTrees);
+    collectLengths(myTree, lengthsBuffer);
+    for (double bl : lengthsBuffer)
+        map->getOrCreate(bl);
     
-    for (Tree* t : allTrees)
-        {
-        const std::vector<Node*>& dp = t->getPostOrder();
-        for (Node* p : dp)
-            {
-            if (p != t->getRoot())
-                map->getOrCreate(p->getBranchLength());
-            }
-        }
-    
+    // compute all transition probabilities
     map->markAllForUpdate();
     computeDirtyMatrices();
+    
+    // accept initial state
     map->keep();
 }
 
@@ -363,18 +355,10 @@ void TransitionProbabilitiesGpu::cleanupOrphanedEntries(void) {
     usedKeysBuffer.clear();
     keysToEraseBuffer.clear();
     
-    std::vector<Tree*> allTrees;
-    myTree->getTrees(allTrees);
-    
-    for (Tree* t : allTrees)
-        {
-        const std::vector<Node*>& dp = t->getPostOrder();
-        for (Node* p : dp)
-            {
-            if (p != t->getRoot())
-                usedKeysBuffer.push_back(branchLengthToKey(p->getBranchLength()));
-            }
-        }
+    // collect all lengths currently in use
+    collectLengths(myTree, lengthsBuffer);
+    for (double bl : lengthsBuffer)
+        usedKeysBuffer.push_back(branchLengthToKey(bl));
     
     std::sort(usedKeysBuffer.begin(), usedKeysBuffer.end());
     auto last = std::unique(usedKeysBuffer.begin(), usedKeysBuffer.end());

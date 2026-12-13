@@ -5,6 +5,7 @@
 #include "ParameterAlignment.hpp"
 #include "ParameterExchangeabilities.hpp"
 #include "ParameterFrequencies.hpp"
+#include "ParameterGammaShape.hpp"
 #include "ParameterIndelRates.hpp"
 #include "ParameterTree.hpp"
 #include "RandomVariable.hpp"
@@ -14,6 +15,7 @@
 #include "UpdateBranchLength.hpp"
 #include "UpdateExchangeabilities.hpp"
 #include "UpdateFrequencies.hpp"
+#include "UpdateGammaShape.hpp"
 #include "UpdateIndelRates.hpp"
 #include "UpdateManager.hpp"
 #include "UpdateTopology.hpp"
@@ -56,6 +58,12 @@ UpdateManager::UpdateManager(Model* m, RandomVariable* r) : model(m), rng(r) {
         else if (ParameterIndelRates* p = dynamic_cast<ParameterIndelRates*>(parm))
             {
             UpdateIndelRates* updater = new UpdateIndelRates(model, rng, p);
+            updates.push_back(updater);
+            otherUpdates.push_back(updater);
+            }
+        else if (ParameterGammaShape* p = dynamic_cast<ParameterGammaShape*>(parm))
+            {
+            UpdateGammaShape* updater = new UpdateGammaShape(model, rng, p);
             updates.push_back(updater);
             otherUpdates.push_back(updater);
             }

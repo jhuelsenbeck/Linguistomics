@@ -161,8 +161,55 @@ UpdateAlignment::~UpdateAlignment(void) {
    where t_L and t_R are the branch lengths to the left and right
    descendants, and π_j is the stationary frequency. This is the
    log-likelihood of observing characters i and j at the tips of a
-   two-branch subtree, normalized by the equilibrium frequency. */
+   two-branch subtree, normalized by the equilibrium frequency.
+
+   With gamma-distributed substitution rates the matrix of each branch is
+   the average of its matrices over the rate categories. The scores are
+   used only to propose an alignment, and the same scores give the
+   probability of the proposal and of its reverse, so this choice affects
+   how often a proposal is accepted and not what the chain samples. */
 void UpdateAlignment::buildScoringMatrix(Node* lftDescendant, Node* rhtDescendant) {
+
+    const size_t numCategories = tiProbs->getNumRateCategories();
+    if (numCategories > 1)
+        {
+        const size_t n = (size_t)numStates;
+        const double weight = 1.0 / (double)numCategories;
+        const bool hasLeft = (lftDescendant->getAncestor() != nullptr);
+        tiRight.assign(n * n, 0.0);
+        tiLeft.assign(n * n, 0.0);
+        for (size_t c=0; c<numCategories; c++)
+            {
+            DoubleMatrix& r = tiProbs->getTransitionProbability(rhtDescendant->getBranchLength(), c);
+            for (size_t i=0; i<n; i++)
+                for (size_t j=0; j<n; j++)
+                    tiRight[i * n + j] += weight * r(i,j);
+            if (hasLeft == true)
+                {
+                DoubleMatrix& l = tiProbs->getTransitionProbability(lftDescendant->getBranchLength(), c);
+                for (size_t i=0; i<n; i++)
+                    for (size_t j=0; j<n; j++)
+                        tiLeft[i * n + j] += weight * l(i,j);
+                }
+            }
+        for (size_t i=0; i<n; i++)
+            {
+            for (size_t j=0; j<n; j++)
+                {
+                if (hasLeft == false)
+                    scoring[i][j] = tiRight[i * n + j];
+                else
+                    {
+                    double sum = 0.0;
+                    for (size_t k=0; k<n; k++)
+                        sum += tiLeft[i * n + k] * tiRight[k * n + j];
+                    scoring[i][j] = sum;
+                    }
+                }
+            }
+        finishScoringMatrix();
+        return;
+        }
 
     DoubleMatrix& tiR = tiProbs->getTransitionProbability(rhtDescendant->getBranchLength());
     if (lftDescendant->getAncestor() == nullptr)
@@ -188,6 +235,13 @@ void UpdateAlignment::buildScoringMatrix(Node* lftDescendant, Node* rhtDescendan
             }
         }
     
+    finishScoringMatrix();
+}
+
+/* The second step of buildScoringMatrix: divide the raw scores by the
+   stationary frequencies and take the log. */
+void UpdateAlignment::finishScoringMatrix(void) {
+
     // divide by stationary frequencies and take the log
     if (freqsParm != nullptr)
         {

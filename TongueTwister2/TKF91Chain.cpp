@@ -23,6 +23,7 @@ TKF91Chain::TKF91Chain(TransitionProbabilities* tpc, ParameterAlignment* a, Para
     if (numStates == 0)
         Msg::error("Expecting at least one character state in " + user);
     equilibriumFrequencies.assign(numStates, 0.0);
+    numCategories = tiProbs->getNumRateCategories();
 
     readTreeAndAlignment();
 
@@ -79,7 +80,7 @@ void TKF91Chain::initializeTopology(void) {
     poSubtree.assign(numNodes, 0);
     poDisjointLower.assign(numNodes, 0);
     poBranchLength.assign(numNodes, 0.0);
-    poTiMatrix.assign(numNodes, nullptr);
+    poTiMatrix.assign(numNodes * numCategories, nullptr);
 
     // map each Node to its post-order position. Held as a member so the buckets
     // survive between evaluations; this runs on every likelihood call.
@@ -208,7 +209,7 @@ void TKF91Chain::initializeTopology(void) {
     extinctionProbability.resize(numNodes);
     homologousProbability.resize(numNodes);
     nonHomologousProbability.resize(numNodes);
-    fWork.resize(numNodes * numStates);
+    fWork.resize(numCategories * numNodes * numStates);
 }
 
 void TKF91Chain::cacheTransitionMatrices(void) {
@@ -216,14 +217,17 @@ void TKF91Chain::cacheTransitionMatrices(void) {
     for (size_t i=0; i<numNodes; i++)
         {
         Node* p = poNode[i];
-        if (p->getAncestor() != nullptr)
+        for (size_t k=0; k<numCategories; k++)
             {
-            DoubleMatrix& tp = tiProbs->getTransitionProbability(p->getBranchLength());
-            poTiMatrix[i] = tp.begin();
-            }
-        else
-            {
-            poTiMatrix[i] = nullptr;
+            if (p->getAncestor() != nullptr)
+                {
+                DoubleMatrix& tp = tiProbs->getTransitionProbability(p->getBranchLength(), k);
+                poTiMatrix[i * numCategories + k] = tp.begin();
+                }
+            else
+                {
+                poTiMatrix[i * numCategories + k] = nullptr;
+                }
             }
         }
 }
@@ -376,7 +380,7 @@ void TKF91Chain::enumerateAlivePatterns(int r, uint64_t emitMask, std::vector<ui
         }
 }
 
-void TKF91Chain::peel(int r, uint64_t aliveMask, size_t column) {
+void TKF91Chain::peel(int r, uint64_t aliveMask, size_t column, size_t category) {
 
     const size_t n = numStates;
     const size_t lo = (size_t)r + 1 - poSubtreeSize[r];
@@ -386,7 +390,7 @@ void TKF91Chain::peel(int r, uint64_t aliveMask, size_t column) {
         if (((aliveMask >> i) & 1) == 0)
             continue;
 
-        double* const fi = fWork.data() + i * n;
+        double* const fi = fAt(category, i);
 
         if (poSeqRow[i] >= 0)
             {
@@ -421,8 +425,8 @@ void TKF91Chain::peel(int r, uint64_t aliveMask, size_t column) {
                 continue;
                 }
 
-            const double* const fc = fWork.data() + (size_t)c * n;
-            const double* const tp = poTiMatrix[c];
+            const double* const fc = fAt(category, (size_t)c);
+            const double* const tp = tiMatrixAt(category, (size_t)c);
             const double hc = homologousProbability[c];
             const double nc = nonHomologousProbability[c];
 
@@ -446,17 +450,28 @@ void TKF91Chain::peel(int r, uint64_t aliveMask, size_t column) {
 }
 
 /* The weight of the event in which a link is born at r and is present at
-   the nodes of aliveMask. */
+   the nodes of aliveMask. With more than one rate category it is the
+   average of the weights of the categories. */
 double TKF91Chain::patternWeight(int r, uint64_t aliveMask, size_t column) {
 
-    peel(r, aliveMask, column);
+    // A link that is present at one node only crosses no branch, so its
+    // weight is the same for every category.
+    const bool oneNode = ((aliveMask & (aliveMask - 1)) == 0);
+    const size_t numPeels = (oneNode == true) ? 1 : numCategories;
 
-    // the birth itself: p(B^alpha|-) = B_r pi(alpha)
     const size_t n = numStates;
-    const double* const fr = fWork.data() + (size_t)r * n;
     double total = 0.0;
-    for (size_t a=0; a<n; a++)
-        total += equilibriumFrequencies[a] * fr[a];
+    for (size_t k=0; k<numPeels; k++)
+        {
+        peel(r, aliveMask, column, k);
+
+        // the birth itself: p(B^alpha|-) = B_r pi(alpha)
+        const double* const fr = fAt(k, (size_t)r);
+        for (size_t a=0; a<n; a++)
+            total += equilibriumFrequencies[a] * fr[a];
+        }
+    if (numPeels > 1)
+        total /= (double)numPeels;
 
     return birthProbability[r] * total;
 }

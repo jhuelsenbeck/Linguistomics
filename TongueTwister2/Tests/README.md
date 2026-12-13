@@ -5,10 +5,10 @@ from the `TongueTwister2` folder with
 
     make test
 
-This builds `Tests/tt2tests` and runs seven tests. Each prints `PASS` or
+This builds `Tests/tt2tests` and runs eleven tests. Each prints `PASS` or
 `FAIL`, and `make` stops at the first failure. Once the program is built,
-the tests take about two minutes; the test of the topology move takes most
-of that.
+the tests take about three minutes; the test of the topology move and the
+test of the gamma shape parameter take most of that.
 
 After a header file changes, run `make clean` first. The Makefile does not
 list every header a source file uses.
@@ -53,9 +53,11 @@ no reference values.
 | `toy3_reference.txt` | The log probability of each of those alignments |
 | `toy4.json` | The 14 words of the four-taxon case, with the branch lengths and rates |
 | `toy4_reference.txt` | For each of those words: its taxa, the tip its tree is rooted at, its alignment and the log probability |
+| `toy3_gamma_reference.txt` | As `toy3_reference.txt`, with gamma-distributed substitution rates (shape 0.5, four categories). Its first lines give the shape, the number of categories and the rates of the categories |
+| `toy4_gamma_reference.txt` | As `toy4_reference.txt`, with the same gamma-distributed rates |
 | `toy5.json` | The four words of the five-taxon case, with the branch lengths and rates |
 | `branch_factors_reference.txt` | B, E, H and N of equation (1) for a grid of rates and branch lengths, computed with 300 digits |
-| `tkf91_reference.py` | The independent Python version that writes the six files above |
+| `tkf91_reference.py` | The independent Python version that writes the eight files above |
 | `tests.cpp` | The test program |
 
 ## The tests
@@ -69,6 +71,8 @@ no reference values.
 | `alignment` | The alignment move, with the tree and the rates fixed, visits the alignments with the frequencies the likelihood gives, at two values of its tuning parameter, and its acceptance rate changes with that parameter |
 | `branchprior` | A branch-length draw from the prior returns the log proposal ratio that cancels the log prior ratio |
 | `indelrates` | The indel-rate window move and the draw from the prior give the exact means and variances of the prior |
+| `likelihood`, `subtrees`, `alignment` with the gamma reference files | The same three tests with gamma-distributed substitution rates. The test program reads the shape and the number of categories from the reference file and makes the model with them |
+| `gammashape` | The rates of the categories are those of the Python version, and they have mean one over the range of the shape parameter. The move on the shape parameter and the draw from the prior, with the prior alone as the target, give the mean, the variance and one quantile of the prior. With the data and everything else held fixed, the move gives the posterior mean of the shape parameter found by numerical integration, and the likelihood carried along by the chain agrees with the likelihood computed from nothing |
 
 The `alignment` test reports the total variation distance between the
 observed frequencies and the exact distribution. A correct sampler gives
@@ -88,7 +92,7 @@ Run it with
 
     python3 -B Tests/tkf91_reference.py
 
-It makes six checks and then writes the six data files again:
+It makes seven checks and then writes the eight data files again:
 
 1. Theorem 1 gives the same value wherever the root is placed on the tree.
 2. On a tree rooted at a tip, the chain, summed over the 101 alignments,
@@ -104,8 +108,45 @@ It makes six checks and then writes the six data files again:
    cannot be followed directly by a column with a residue in the other
    taxon only.
 
+7. With gamma-distributed substitution rates: the rates of four
+   categories for shape 0.5 are the published ones (Yang 1994); the chain
+   with the weight of every event averaged over the categories equals the
+   average of the chain over every way of giving one category to each
+   column; and the sum over the alignments, and the probability of each
+   homology structure, do not depend on the root tip.
+
 Checks 4 and 5 are why a state of the MCMC is a column-ordered alignment,
 and why the root tip and the order of the descendants are fixed by rule.
+
+## Gamma-distributed substitution rates
+
+Off unless asked for: `--gamma-sub K` on the command line, or
+`"GammaCategories": K` at the top level of the JSON file, with K the
+number of rate categories (1 to 20; 1 means no rate variation, and the
+program then does what it did before).
+
+A column of an alignment has the rate of one of the K categories, each
+with probability 1/K. The rate multiplies the substitution rate of the
+column on every branch. The insertion and deletion rates are not changed.
+The rates of the categories are the means of K parts of equal probability
+of a gamma distribution with mean one (shape and rate both alpha), from
+`Probability::Gamma::discretization`. The likelihood of a column is the
+average over the categories; a branch has K substitution matrices, the
+matrix of category k being held under the length of the branch times the
+rate of the category.
+
+The shape alpha is a parameter (`ParameterGammaShape`) with an
+exponential prior of rate 1, kept between 0.05 and 100, and a move
+(`UpdateGammaShape`) that multiplies it by a random factor. It is written
+to the `.tsv` file in the column `Alpha`.
+
+The alignment move scores its proposals with the average of the K
+matrices of each branch. The stochastic mapper draws a category for each
+lineage, with probability in proportion to the weight of the lineage
+under the category, and uses that rate for the states at the nodes and
+for the substitutions. Its JSON output then has version 3: `rateCategory`
+for each lineage, and `gammaShape` and `categoryRates` with the
+parameters.
 
 ## The topology move
 

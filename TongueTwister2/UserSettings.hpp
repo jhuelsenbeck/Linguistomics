@@ -28,6 +28,9 @@ class UserSettings {
         int                     getNumMcmcCycles(void) { return numMcmcCycles; }
         int                     getNumIndelCategories(void) { return numIndelCategories; }
         int                     getNumRateCategories(void) { return numRateCategories; }
+        void                    setNumRateCategories(int x) { numRateCategories = x; }
+
+        static constexpr int    maxNumRateCategories = 20;
         int                     getPreburninLength(void) { return preburninLength; }
         int                     getPrintFrequency(void) { return printFrequency; }
         int                     getSampleFrequency(void) { return sampleFrequency; }

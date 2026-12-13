@@ -1,6 +1,7 @@
 #ifndef UpdateAlignment_hpp
 #define UpdateAlignment_hpp
 
+#include <vector>
 #include "Update.hpp"
 class Model;
 class ParameterAlignment;
@@ -58,6 +59,7 @@ class UpdateAlignment : public Update {
     
                                         // scoring and DP helpers
         void                            buildScoringMatrix(Node* lftChild, Node* rhtChild);
+        void                            finishScoringMatrix(void);
         double                          computeProfileMatchScore(int lftIdx, int rhtIdx, int i, int j);
         void                            fillDpTable(int lftIdx, int rhtIdx);
         void                            computeTracebackProbs(int lftIdx, int rhtIdx, int ii, int jj, double& probGapRight, double& probGapLeft, double& probMatch);
@@ -98,6 +100,8 @@ class UpdateAlignment : public Update {
         int*                            xProfile;            // number of (non-gap) columns in each node's profile
         int*                            yProfile;            // number of taxa represented in each node's profile
         double**                        dp;                  // Needleman–Wunsch DP table
+        std::vector<double>             tiLeft;              // transition matrices of the two branches, averaged over the
+        std::vector<double>             tiRight;             // rate categories (used when there is more than one category)
         double**                        scoring;             // log-score matrix: scoring[i][j] = log Σ_k P(i|k)P(k|j)/π_j
         int*                            profileNumber;       // maps profile row -> original taxon index
         int**                           tempProfile;         // scratch space for building merged profiles

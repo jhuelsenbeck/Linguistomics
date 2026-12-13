@@ -13,6 +13,7 @@
 #include "ParameterAlignment.hpp"
 #include "ParameterExchangeabilities.hpp"
 #include "ParameterFrequencies.hpp"
+#include "ParameterGammaShape.hpp"
 #include "ParameterIndelRates.hpp"
 #include "ParameterTree.hpp"
 #include "RateMatrix.hpp"
@@ -438,6 +439,11 @@ void McmcOutput::writeScalarHeader(void) {
         fprintf(scalarFile, "\tLambda");
         fprintf(scalarFile, "\tMu");
         }
+
+    // print the gamma shape header
+    ParameterGammaShape* gammaShapeParm = model->findParameter<ParameterGammaShape>();
+    if (gammaShapeParm != nullptr)
+        fprintf(scalarFile, "\tAlpha");
         
     // print the stationary frequencies header
     ParameterFrequencies* freqsParm = model->findParameter<ParameterFrequencies>();
@@ -491,6 +497,11 @@ void McmcOutput::writeScalarSample(int gen, double lnL, double lnP) {
         fprintf(scalarFile, "\t%.6f", indelRatesParm->getInsertionRate());
         fprintf(scalarFile, "\t%.6f", indelRatesParm->getDeletionRate());
         }
+
+    // print the gamma shape
+    ParameterGammaShape* gammaShapeParm = model->findParameter<ParameterGammaShape>();
+    if (gammaShapeParm != nullptr)
+        fprintf(scalarFile, "\t%.6f", gammaShapeParm->getShape());
         
     // print the stationary frequencies 
     ParameterFrequencies* freqsParm = model->findParameter<ParameterFrequencies>();

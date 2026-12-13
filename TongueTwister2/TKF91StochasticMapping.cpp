@@ -16,6 +16,7 @@
 #include "Node.hpp"
 #include "ParameterAlignment.hpp"
 #include "ParameterFrequencies.hpp"
+#include "ParameterGammaShape.hpp"
 #include "ParameterIndelRates.hpp"
 #include "ParameterTree.hpp"
 #include "RandomVariable.hpp"
@@ -35,6 +36,7 @@ TKF91StochasticMapping::TKF91StochasticMapping(TransitionProbabilities* tpc, Par
     myRateMatrix(rateMatrix), modelType(mt), randomVariable(rng) {
 
     rateMatrixIsReversible = false;
+    lineageRate = 1.0;
 }
 
 TKF91StochasticMapping::~TKF91StochasticMapping(void) {
@@ -367,12 +369,48 @@ void TKF91StochasticMapping::realizeLineage(const TKF91Event& ev, int lineageInd
     // the same f that gave the weight of the event, so that the node states
     // can be drawn from the top down. A silent lineage has no tips, so the
     // column is not read for it.
-    peel(r, A, (ev.column >= 0) ? (size_t)ev.column : 0);
+    const size_t col = (ev.column >= 0) ? (size_t)ev.column : 0;
+    size_t cat = 0;
+    if (numCategories > 1)
+        {
+        // The rate category of the lineage. The weight of the event is the
+        // average of its weights under the categories, so the category is
+        // drawn with probability proportional to those weights.
+        categoryWork.assign(numCategories, 0.0);
+        double norm = 0.0;
+        for (size_t k=0; k<numCategories; k++)
+            {
+            peel(r, A, col, k);
+            const double* const fr = fAt(k, (size_t)r);
+            double w = 0.0;
+            for (size_t a=0; a<n; a++)
+                w += equilibriumFrequencies[a] * fr[a];
+            categoryWork[k] = w;
+            norm += w;
+            }
+        double u = uniform01() * norm, acc = 0.0;
+        cat = numCategories - 1;
+        for (size_t k=0; k<numCategories; k++)
+            {
+            acc += categoryWork[k];
+            if (u <= acc)
+                {
+                cat = k;
+                break;
+                }
+            }
+        }
+    else
+        {
+        peel(r, A, col, 0);
+        }
+    lin.rateCategory = (int)cat;
+    lineageRate = tiProbs->getCategoryRate(cat);
 
     // ---- layer 2b: FFBS node states, top (r) down ----
     // birth-node state ~ pi(a) f_r(a)
     {
-        const double* const fr = fWork.data() + (size_t)r * n;
+        const double* const fr = fAt(cat, (size_t)r);
         double norm = 0.0;
         for (size_t a=0; a<n; a++) norm += equilibriumFrequencies[a]*fr[a];
         double u = uniform01()*norm, acc = 0.0;
@@ -397,8 +435,8 @@ void TKF91StochasticMapping::realizeLineage(const TKF91Event& ev, int lineageInd
 
         // child state g ~ (H_i p(a->g) + N_i pi(g)) f_i(g)
         const int a = lin.nodeState[par];
-        const double* const fi = fWork.data() + i*n;
-        const double* const tp = poTiMatrix[i];
+        const double* const fi = fAt(cat, i);
+        const double* const tp = tiMatrixAt(cat, i);
         const double hi = homologousProbability[i], ni = nonHomologousProbability[i];
         const double* const row = tp + (size_t)a*n;
         double norm = 0.0;
@@ -436,7 +474,7 @@ void TKF91StochasticMapping::realizeLineage(const TKF91Event& ev, int lineageInd
             // split H vs N given the two endpoint states, exactly the two terms
             // of the alive-child factor
             const int a = lin.nodeState[u], g = lin.nodeState[v];
-            const double* const tp = poTiMatrix[v];
+            const double* const tp = tiMatrixAt(cat, v);
             const double hTerm = homologousProbability[v] * tp[(size_t)a*n + (size_t)g];
             const double nTerm = nonHomologousProbability[v] * equilibriumFrequencies[g];
             const bool survived = (uniform01() * (hTerm + nTerm) <= hTerm);
@@ -530,7 +568,7 @@ int TKF91StochasticMapping::simulateForward(double segmentLength, int startState
         const double qii = -rateMatrix[(size_t)cur*n + (size_t)cur];
         if (isPositiveFinite(qii) == false)
             break;                                    // absorbing state: nothing further happens
-        t += exponential(qii);
+        t += exponential(qii * lineageRate);          // the lineage has its own substitution rate
         if (t >= segmentLength)
             break;
         double u = uniform01()*qii, acc = 0.0;
@@ -748,7 +786,10 @@ nlohmann::json TKF91StochasticMapping::historyToJson(const MappedHistory& hist, 
     json j;
 
     j["format"]     = "tkf91-stochastic-map";
-    j["version"]    = 2;                            // 2: records carry substitution events
+    // 2: records carry substitution events
+    // 3: as 2, with the rate category of each lineage (written when the
+    //    substitution rates are gamma distributed)
+    j["version"]    = (numCategories > 1) ? 3 : 2;
     j["cognate"]    = cognateIndex;
     j["generation"] = generation;
 
@@ -787,6 +828,11 @@ nlohmann::json TKF91StochasticMapping::historyToJson(const MappedHistory& hist, 
         p["insertionRate"] = insertionRate;
         p["deletionRate"]  = deletionRate;
         p["equilibriumFrequencies"] = equilibriumFrequencies;
+        if (numCategories > 1)
+            {
+            p["gammaShape"] = tiProbs->getGammaShape()->getShape();
+            p["categoryRates"] = tiProbs->getGammaShape()->getRates();
+            }
         if (rateMatrix.empty() == false)
             {
             json Q = json::array();
@@ -813,6 +859,8 @@ nlohmann::json TKF91StochasticMapping::historyToJson(const MappedHistory& hist, 
             e["index"]  = (uint64_t)k;
             e["column"] = L.column;
             e["silent"] = (L.column < 0);
+            if (numCategories > 1)
+                e["rateCategory"] = L.rateCategory;
 
             json pres = json::array();
             for (size_t i=0; i<L.presence.size(); i++)

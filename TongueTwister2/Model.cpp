@@ -10,6 +10,7 @@
 #include "ParameterAlignment.hpp"
 #include "ParameterExchangeabilities.hpp"
 #include "ParameterFrequencies.hpp"
+#include "ParameterGammaShape.hpp"
 #include "ParameterIndelRates.hpp"
 #include "ParameterTree.hpp"
 #include "Partition.hpp"
@@ -379,19 +380,29 @@ bool Model::initializeSubstitutionModel(void) {
     if (subModel == nullptr)
         Msg::error("Failed to create substitution model");
 
+    // gamma-distributed substitution rates across the columns of an alignment
+    ParameterGammaShape* gammaShape = nullptr;
+    int numRateCategories = settings.getNumRateCategories();
+    if (numRateCategories > 1)
+        {
+        gammaShape = new ParameterGammaShape(this, rng, "Gamma shape", (size_t)numRateCategories, 1.0);
+        parameters.push_back(gammaShape);
+        std::cout << "   * Substitution rates: gamma distributed, " << numRateCategories << " categories" << std::endl;
+        }
+
     // instantiate the object that manages the transition probabilities
     // based on the selected compute backend
     switch (matExpBackend)
         {
         case cpuThreaded:
             std::cout << "   * Compute Backend: CPU Threaded (per-branch threading)" << std::endl;
-            tiProbs = new TransitionProbabilitiesCpu(pool, t, subModel);
+            tiProbs = new TransitionProbabilitiesCpu(pool, t, subModel, gammaShape);
             break;
             
         case cpuBatched:
             std::cout << "   * Compute Backend: CPU Batched (Accelerate BLAS)" << std::endl;
             {
-            TransitionProbabilitiesGpu* gpuTiProbs = new TransitionProbabilitiesGpu(pool, t, subModel);
+            TransitionProbabilitiesGpu* gpuTiProbs = new TransitionProbabilitiesGpu(pool, t, subModel, gammaShape);
             gpuTiProbs->setComputeBackend(ComputeBackend::CPUBatched);
             tiProbs = gpuTiProbs;
             }
@@ -400,7 +411,7 @@ bool Model::initializeSubstitutionModel(void) {
         case gpuBatched:
             std::cout << "   * Compute Backend: GPU Batched" << std::endl;
             {
-            TransitionProbabilitiesGpu* gpuTiProbs = new TransitionProbabilitiesGpu(pool, t, subModel);
+            TransitionProbabilitiesGpu* gpuTiProbs = new TransitionProbabilitiesGpu(pool, t, subModel, gammaShape);
             gpuTiProbs->setComputeBackend(ComputeBackend::GPUBatched);
             if (gpuTiProbs->isGPUAvailable())
                 std::cout << "   * GPU Device: " << gpuTiProbs->getGPUDeviceName() << std::endl;
@@ -414,7 +425,7 @@ bool Model::initializeSubstitutionModel(void) {
         default:
             std::cout << "   * Compute Backend: Auto (adaptive)" << std::endl;
             {
-            TransitionProbabilitiesGpu* gpuTiProbs = new TransitionProbabilitiesGpu(pool, t, subModel);
+            TransitionProbabilitiesGpu* gpuTiProbs = new TransitionProbabilitiesGpu(pool, t, subModel, gammaShape);
             gpuTiProbs->setComputeBackend(ComputeBackend::Auto);
             tiProbs = gpuTiProbs;
             }
