@@ -49,7 +49,7 @@ void States::print(void) {
             std::cout << "     " << i << " : ";
             if (stateNames.size() == numStates)
                 std::cout << stateNames[i] << " ";
-            if (segmentIPA.size() == numStates == numStates)
+            if (segmentIPA.size() == numStates)
                 std::cout << segmentIPA[i] << " ";
             std::cout << std::endl;
             }

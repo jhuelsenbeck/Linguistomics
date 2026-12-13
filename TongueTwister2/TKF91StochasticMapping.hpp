@@ -8,17 +8,10 @@
 #include <vector>
 #include "json.hpp"
 #include "Threads.hpp"
+#include "TKF91Chain.hpp"
 #include "UserSettings.hpp"
-class Alignment;
-class Node;
-class ParameterAlignment;
-class ParameterFrequencies;
-class ParameterIndelRates;
-class ParameterTree;
 class RandomVariable;
 class RateMatrix;
-class TransitionProbabilities;
-class Tree;
 
 
 struct MappedEvent {
@@ -47,7 +40,11 @@ struct MappedHistory {
 };
 
 
-class TKF91StochasticMapping {
+/* Draws one history of a word (insertions, deletions and substitutions on
+   the branches of the tree) given its alignment. The Markov chain it draws
+   from (tree coordinates, factors, events) is in TKF91Chain, which this
+   class shares with the likelihood calculator. */
+class TKF91StochasticMapping : public TKF91Chain {
 
     public:
                                         TKF91StochasticMapping(void) = delete;
@@ -74,34 +71,11 @@ class TKF91StochasticMapping {
         int                             drawFreshLinkSubstitutions(double segmentLength, int endState, int lineage, std::vector<MappedEvent>& out);
 
     private:
-        struct TKF91Event {
-
-            uint64_t    birthBit;       // bit of the birth node r
-            uint64_t    aliveMask;      // nodes the lineage occupies
-            uint64_t    clearMask;      // subtree(r) | disjointLower(r)
-            double      weight;
-            int         column;         // alignment column, or -1 for a silent event
-        };
-
-        typedef std::unordered_map<uint64_t,double> StateMap;
-
-        void                            initializeTopology(void);
-        void                            setBirthDeathProbabilities(void);
-        void                            setStationaryFrequencies(void);
-        void                            cacheTransitionMatrices(void);
         void                            cacheRateMatrix(void);
         void                            buildF81RateMatrix(void);
-        void                            buildColumns(void);
 
-                                        // event tables: silent (emitMask 0) and one per column
+                                        // one event table per column (the silent events are in TKF91Chain)
         void                            buildAllEventTables(void);
-        void                            enumerateAlivePatterns(int r, uint64_t emitMask, std::vector<uint64_t>& out);
-        double                          patternWeight(int r, uint64_t aliveMask, size_t column);
-        void                            buildEventTable(uint64_t emitMask, size_t column, std::vector<TKF91Event>& out);
-        static uint64_t                 applyEvent(uint64_t state, const TKF91Event& e)
-            {
-            return (state & ~e.clearMask) | e.aliveMask;
-            }
 
                                         // layer 1: reachable states, backward cost-to-go, forward draw
         void                            enumerateReachableStates(void);
@@ -126,60 +100,19 @@ class TKF91StochasticMapping {
         static constexpr double         neverHappens = 1.0e300;   // a waiting time no branch can reach
         static constexpr double         notComputed  = -1.0;      // validateExpectations: not run
 
-        static constexpr size_t         maxNodes = 64;
         static constexpr size_t         maxClosureIterations = 100000;
         static constexpr size_t         maxRejectionAttempts = 1000000;
-        static constexpr double         closureTolerance = 1.0e-15;
         static constexpr double         reversibilityTolerance = 1.0e-10;
-        static constexpr size_t         silentColumn = static_cast<size_t>(-1);
 
                                         // injected dependencies
-        TransitionProbabilities*        tiProbs;
-        ParameterAlignment*             myAlignment;
-        ParameterTree*                  myTree;
-        ParameterIndelRates*            myIndelRates;
-        ParameterFrequencies*           myFrequencies;
         RateMatrix*                     myRateMatrix;
         SubstitutionModel               modelType;
         RandomVariable*                 randomVariable;
 
-                                        // resolved state
-        Tree*                           tree;
-        Alignment*                      alignment;
-        size_t                          numTaxa;
-        size_t                          numNodes;
-        size_t                          numStates;
-        size_t                          numSegments;
-
-                                        // TKF91 per-node factors, post-order indexed
-        double                          insertionRate;
-        double                          deletionRate;
-        double                          immortalProbability;
-        std::vector<double>             beta;
-        std::vector<double>             birthProbability;
-        std::vector<double>             extinctionProbability;
-        std::vector<double>             homologousProbability;
-        std::vector<double>             nonHomologousProbability;
-        std::vector<double>             equilibriumFrequencies;
         std::vector<double>             rateMatrix;        // Q, row-major from x to
+        bool                            rateMatrixIsReversible;
 
-                                        // topology in post-order coordinates
-        std::vector<Node*>              poNode;
-        std::vector<int>                poLeft;
-        std::vector<int>                poRight;
-        std::vector<int>                poParent;
-        std::vector<int>                poSeqRow;
-        std::vector<char>               poIsLeaf;
-        std::vector<size_t>             poSubtreeSize;
-        std::vector<uint64_t>           poSubtree;
-        std::vector<uint64_t>           poDisjointLower;
-        std::vector<double>             poBranchLength;
-        std::vector<double*>            poTiMatrix;
-        std::unordered_map<const Node*,int> nodePosition;
-
-                                        // columns and events
-        std::vector<uint64_t>           columnEmit;
-        std::vector<TKF91Event>         silentEvents;
+                                        // one event table per column
         std::vector<std::vector<TKF91Event>> columnEventTables;
 
                                         // layer 1 working set
@@ -188,14 +121,8 @@ class TKF91StochasticMapping {
         std::vector<std::vector<double>> backward;         // backward[c][stateIdx], c = 0..numSegments+1
 
                                         // scratch
-        std::vector<double>             fWork;
-        std::vector<uint64_t>           patternWork;
         std::vector<MappedEvent>        substitutionWork;
         std::vector<MappedEvent>        reversalWork;
-
-        bool                            rateMatrixIsReversible;
-
-        unsigned                        taxonMask;
 };
 
 #endif

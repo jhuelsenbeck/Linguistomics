@@ -129,6 +129,7 @@ CORE_SRCS = \
     Stone.cpp \
     Subset.cpp \
     Threads.cpp \
+    TKF91Chain.cpp \
     TKF91StochasticMapping.cpp \
     TransitionMatrixMap.cpp \
     TransitionProbabilitiesCpu.cpp \
@@ -229,8 +230,9 @@ Container.o: Container.cpp Container.hpp
 MathCache.o: MathCache.cpp MathCache.hpp Container.hpp
 
 # Files that depend on MathCache.hpp
-LikelihoodCalculator.o: LikelihoodCalculator.cpp LikelihoodCalculator.hpp MathCache.hpp TKF91BranchFactors.hpp
-TKF91StochasticMapping.o: TKF91StochasticMapping.cpp TKF91StochasticMapping.hpp TKF91BranchFactors.hpp
+LikelihoodCalculator.o: LikelihoodCalculator.cpp LikelihoodCalculator.hpp MathCache.hpp TKF91Chain.hpp
+TKF91Chain.o: TKF91Chain.cpp TKF91Chain.hpp TKF91BranchFactors.hpp
+TKF91StochasticMapping.o: TKF91StochasticMapping.cpp TKF91StochasticMapping.hpp TKF91Chain.hpp
 TransitionProbabilityCalculator.o: TransitionProbabilityCalculator.cpp TransitionProbabilityCalculator.hpp
 
 # Files that depend on Threads.hpp

@@ -67,13 +67,23 @@ Tree::Tree(RandomVariable* rng, std::string newickString, std::vector<std::strin
             {
             if (readingBrlen == false)
                 {
+                // the index of a taxon is its position in the list of taxa
                 int n = 0;
-                for (std::string s : canonicalTaxonList)
+                for (const std::string& s : canonicalTaxonList)
                     {
                     if (s == token)
                         break;
                     n++;
                     }
+                if (n == (int)canonicalTaxonList.size())
+                    Msg::error("The taxon \"" + token + "\" of the tree is not in the list of taxa");
+                for (Node* q : nodes)
+                    {
+                    if (q->getIsLeaf() == true && q->getIndex() == n)
+                        Msg::error("The taxon \"" + token + "\" is in the tree more than once");
+                    }
+                if (p == nullptr)
+                    Msg::error("Expecting the tree to begin with a parenthesis");
                                    
                 Node* newNode = addNode();
                 p->addDescendant(newNode);
@@ -103,6 +113,8 @@ Tree::Tree(RandomVariable* rng, std::string newickString, std::vector<std::strin
         Msg::error("Expected one outgroup language");
     if (numTaxa < 2)
         Msg::error("Expected at least two taxa in the tree");
+    if (numTaxa != canonicalTaxonList.size())
+        Msg::error("The tree has " + std::to_string(numTaxa) + " taxa but the list of taxa has " + std::to_string(canonicalTaxonList.size()));
         
     // The Newick string describes a rooted tree in which every interior
     // node, the root included, has two descendants.

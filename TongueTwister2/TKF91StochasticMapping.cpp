@@ -26,38 +26,15 @@
 #include "Tree.hpp"
 
 
-// isnan and !(x > 0.0) can both be folded away under -ffast-math, so look at the bits
-static inline bool isNotFinite(double x) {
-
-    uint64_t bits;
-    std::memcpy(&bits, &x, sizeof(bits));
-    return ((bits >> 52) & 0x7FFULL) == 0x7FFULL;      // all-ones exponent: Inf or NaN
-}
-
-static inline bool isPositiveFinite(double x) {
-
-    return (isNotFinite(x) == false) && (x > 0.0);
-}
+using TKF91::isNotFinite;
+using TKF91::isPositiveFinite;
 
 
 TKF91StochasticMapping::TKF91StochasticMapping(TransitionProbabilities* tpc, ParameterAlignment* a, ParameterTree* t, ParameterIndelRates* r, ParameterFrequencies* f, RateMatrix* rateMatrix, SubstitutionModel mt, RandomVariable* rng) :
-    tiProbs(tpc), myAlignment(a), myTree(t), myIndelRates(r), myFrequencies(f),
+    TKF91Chain(tpc, a, t, r, f, "TKF91 stochastic mapping"),
     myRateMatrix(rateMatrix), modelType(mt), randomVariable(rng) {
 
-    alignment = myAlignment->getAlignment();
-    if (alignment == nullptr)
-        Msg::error("Null alignment when initializing TKF91 stochastic mapping");
-    taxonMask = myAlignment->getTaxonMask();
-    numStates = myAlignment->getNumStates();
-    if (numStates == 0)
-        Msg::error("Expecting at least one character state in TKF91 stochastic mapping");
-    equilibriumFrequencies.assign(numStates, 0.0);
-
-    tree = myTree->getTree(taxonMask);
-    if (tree == nullptr)
-        Msg::error("Could not find tree when initializing TKF91 stochastic mapping");
-    numSegments = alignment->getNumSegments();
-    initializeTopology();
+    rateMatrixIsReversible = false;
 }
 
 TKF91StochasticMapping::~TKF91StochasticMapping(void) {
@@ -97,167 +74,7 @@ int TKF91StochasticMapping::getCognateIndex(void) {
     return (int)myAlignment->getCognateIndex();
 }
 
-// ----------------------------------------------------------- shared setup
-// (topology / factors / columns identical in meaning to LikelihoodCalculator)
-
-void TKF91StochasticMapping::initializeTopology(void) {
-
-    const std::vector<Node*>& postOrder = tree->getPostOrder();
-    numNodes = postOrder.size();
-    if (numNodes == 0)
-        Msg::error("Empty post-order traversal in TKF91 stochastic mapping");
-    if (numNodes > maxNodes)
-        Msg::error("TKF91 stochastic mapping handles at most " + std::to_string(maxNodes) + " nodes");
-
-    poNode.assign(numNodes, nullptr);
-    poLeft.assign(numNodes, -1);
-    poRight.assign(numNodes, -1);
-    poParent.assign(numNodes, -1);
-    poSeqRow.assign(numNodes, -1);
-    poIsLeaf.assign(numNodes, 0);
-    poSubtreeSize.assign(numNodes, 0);
-    poSubtree.assign(numNodes, 0);
-    poDisjointLower.assign(numNodes, 0);
-    poBranchLength.assign(numNodes, 0.0);
-    poTiMatrix.assign(numNodes, nullptr);
-
-    std::unordered_map<const Node*,int>& position = nodePosition;
-    position.clear();
-    position.reserve(numNodes * 2);
-    for (size_t i=0; i<numNodes; i++)
-        {
-        if (postOrder[i] == nullptr)
-            Msg::error("Null node in the post-order traversal of TKF91 stochastic mapping");
-        poNode[i] = postOrder[i];
-        position[postOrder[i]] = (int)i;
-        }
-
-    size_t numLeaves = 0;
-    for (size_t i=0; i<numNodes; i++)
-        {
-        Node* p = poNode[i];
-        // A tip has a row in the alignment. The tree is rooted at a tip (see
-        // Tree.hpp), so one tip, the root, also has a descendant: the root
-        // sequence is observed. Here a "leaf" is a node with no descendants.
-        const size_t numDescendants = p->numDescendants();
-        poIsLeaf[i] = (numDescendants == 0) ? 1 : 0;
-        poBranchLength[i] = p->getBranchLength();
-        if (p->getAncestor() != nullptr)
-            poParent[i] = position[p->getAncestor()];
-        if (p->getIsLeaf() == true)
-            {
-            numLeaves++;
-            poSeqRow[i] = p->getIndex();
-            }
-        if (p->getIsLeaf() == true && numDescendants == 1 && p->getAncestor() == nullptr)
-            {
-            // the root tip: one descendant, held as the left one
-            poLeft[i] = position[p->getDescendant(0)];
-            }
-        else if (p->getIsLeaf() == false && numDescendants == 2)
-            {
-            poLeft[i] = position[p->getDescendant(0)];
-            poRight[i] = position[p->getDescendant(1)];
-            }
-        else if (!(p->getIsLeaf() == true && numDescendants == 0))
-            Msg::error("TKF91 stochastic mapping expects a tree rooted at a tip, in which every interior node has two descendants");
-        uint64_t m = ((uint64_t)1 << i);
-        size_t sz = 1;
-        if (poLeft[i] >= 0)
-            {
-            m |= poSubtree[poLeft[i]];
-            sz += poSubtreeSize[poLeft[i]];
-            }
-        if (poRight[i] >= 0)
-            {
-            m |= poSubtree[poRight[i]];
-            sz += poSubtreeSize[poRight[i]];
-            }
-        poSubtree[i] = m;
-        poSubtreeSize[i] = sz;
-        }
-
-    numTaxa = numLeaves;
-    if (alignment->getNumTaxa() != numTaxa)
-        Msg::error("Tree has " + std::to_string(numTaxa) + " leaves but the alignment has " +
-                   std::to_string(alignment->getNumTaxa()) + " rows in TKF91 stochastic mapping");
-
-    for (size_t r=0; r<numNodes; r++)
-        {
-        uint64_t m = 0;
-        for (size_t k=0; k<r; k++)
-            {
-            const bool kBelowR = ((poSubtree[r] >> k) & 1) != 0;
-            const bool rBelowK = ((poSubtree[k] >> r) & 1) != 0;
-            if (kBelowR == false && rBelowK == false)
-                m |= ((uint64_t)1 << k);
-            }
-        poDisjointLower[r] = m;
-        }
-
-    beta.resize(numNodes);
-    birthProbability.resize(numNodes);
-    extinctionProbability.resize(numNodes);
-    homologousProbability.resize(numNodes);
-    nonHomologousProbability.resize(numNodes);
-    fWork.resize(numNodes * numStates);
-}
-
-void TKF91StochasticMapping::setBirthDeathProbabilities(void) {
-
-    insertionRate = myIndelRates->getInsertionRate();
-    deletionRate  = myIndelRates->getDeletionRate();
-    const double lambda = insertionRate, mu = deletionRate;
-    if (isPositiveFinite(lambda) == false || isNotFinite(mu) || !(mu > lambda))
-        Msg::error("TKF91 requires 0 < lambda < mu");
-
-    immortalProbability = 1.0;
-    for (size_t i=0; i<numNodes; i++)
-        {
-        Node* p = poNode[i];
-        // the formulas are in TKF91BranchFactors.hpp, shared with LikelihoodCalculator
-        TKF91::BranchFactors f;
-        if (p->getAncestor() == nullptr)
-            f = TKF91::rootFactors(lambda, mu);
-        else
-            f = TKF91::branchFactors(lambda, mu, p->getBranchLength());
-        beta[i]                     = f.beta;
-        birthProbability[i]         = f.birth;
-        extinctionProbability[i]    = f.extinction;
-        homologousProbability[i]    = f.homologous;
-        nonHomologousProbability[i] = f.nonHomologous;
-        immortalProbability *= f.oneMinusBirth;
-        }
-}
-
-void TKF91StochasticMapping::setStationaryFrequencies(void) {
-
-    if (myFrequencies == nullptr)
-        {
-        const double x = 1.0 / numStates;
-        for (size_t i=0; i<numStates; i++)
-            equilibriumFrequencies[i] = x;
-        }
-    else
-        {
-        std::vector<double>& x = myFrequencies->getFrequencies();
-        if (x.size() != numStates)
-            Msg::error("Stationary frequency vector has the wrong dimension in TKF91 stochastic mapping");
-        for (size_t i=0; i<numStates; i++)
-            equilibriumFrequencies[i] = x[i];
-        }
-}
-
-void TKF91StochasticMapping::cacheTransitionMatrices(void) {
-
-    for (size_t i=0; i<numNodes; i++)
-        {
-        Node* p = poNode[i];
-        poTiMatrix[i] = (p->getAncestor() != nullptr)
-                      ? tiProbs->getTransitionProbability(p->getBranchLength()).begin()
-                      : nullptr;
-        }
-}
+// ------------------------------------------------------------ rate matrix
 
 void TKF91StochasticMapping::buildF81RateMatrix(void) {
 
@@ -323,169 +140,14 @@ void TKF91StochasticMapping::cacheRateMatrix(void) {
         }
 }
 
-void TKF91StochasticMapping::buildColumns(void) {
 
-    columnEmit.assign(numSegments, 0);
-    for (size_t segment=0; segment<numSegments; segment++)
-        {
-        uint64_t emit = 0;
-        for (size_t i=0; i<numNodes; i++)
-            {
-            if (poSeqRow[i] < 0)
-                continue;
-            const size_t charState = (size_t)(*alignment)(poSeqRow[i], segment);
-            if (charState == numStates)
-                continue;
-            if (charState > numStates)
-                Msg::error("Unrepresentable character state in TKF91 stochastic mapping");
-            emit |= ((uint64_t)1 << i);
-            }
-        if (emit == 0)
-            Msg::error("All-gap column " + std::to_string(segment) + " in TKF91 stochastic mapping");
-        columnEmit[segment] = emit;
-        }
-}
-
-
-// ------------------------------------------ alive-pattern / event machinery
-
-void TKF91StochasticMapping::enumerateAlivePatterns(int r, uint64_t emitMask, std::vector<uint64_t>& out) {
-
-    out.clear();
-    if (poIsLeaf[r])
-        {
-        if ((emitMask >> r) & 1)
-            out.push_back((uint64_t)1 << r);
-        return;
-        }
-    // The root is a tip with a descendant. Its sequence is observed, so a
-    // link is alive there exactly when the column has a residue there. (No
-    // silent event is born at the root.)
-    if (poSeqRow[r] >= 0 && ((emitMask >> r) & 1) == 0)
-        return;
-    std::vector<uint64_t> lftOptions, rhtOptions;
-    for (int pass=0; pass<2; pass++)
-        {
-        const int c = (pass == 0) ? poLeft[r] : poRight[r];
-        std::vector<uint64_t>& options = (pass == 0) ? lftOptions : rhtOptions;
-        options.clear();
-        if (c < 0)
-            {
-            options.push_back(0);               // the root tip has one descendant only
-            continue;
-            }
-        const uint64_t needed = emitMask & poSubtree[c];
-        if (needed == 0)
-            options.push_back(0);
-        if (poIsLeaf[c])
-            {
-            if (needed != 0)
-                options.push_back((uint64_t)1 << c);
-            }
-        else
-            {
-            std::vector<uint64_t> sub;
-            enumerateAlivePatterns(c, emitMask, sub);
-            for (uint64_t s : sub)
-                options.push_back(s);
-            }
-        }
-    const uint64_t rBit = ((uint64_t)1 << r);
-    for (uint64_t l : lftOptions)
-        for (uint64_t h : rhtOptions)
-            out.push_back(rBit | l | h);
-}
-
-double TKF91StochasticMapping::patternWeight(int r, uint64_t aliveMask, size_t column) {
-
-    const size_t n = numStates;
-    const size_t lo = (size_t)r + 1 - poSubtreeSize[r];
-    for (size_t i=lo; i<=(size_t)r; i++)
-        {
-        if (((aliveMask >> i) & 1) == 0)
-            continue;
-        double* const fi = fWork.data() + i * n;
-        if (poSeqRow[i] >= 0)
-            {
-            // a tip: 1 for the observed character, 0 otherwise. For the root
-            // tip this is then multiplied by the factor of its descendant.
-            std::memset(fi, 0, n * sizeof(double));
-            const size_t charState = (size_t)(*alignment)(poSeqRow[i], column);
-            fi[charState] = 1.0;
-            if (poIsLeaf[i])
-                continue;
-            }
-        else
-            {
-            for (size_t a=0; a<n; a++)
-                fi[a] = 1.0;
-            }
-        for (int pass=0; pass<2; pass++)
-            {
-            const int c = (pass == 0) ? poLeft[i] : poRight[i];
-            if (c < 0)
-                continue;                       // the root tip has one descendant only
-            if (((aliveMask >> c) & 1) == 0)
-                {
-                const double e = extinctionProbability[c];
-                for (size_t a=0; a<n; a++)
-                    fi[a] *= e;
-                continue;
-                }
-            const double* const fc = fWork.data() + (size_t)c * n;
-            const double* const tp = poTiMatrix[c];
-            const double hc = homologousProbability[c];
-            const double nc = nonHomologousProbability[c];
-            double piDotF = 0.0;
-            for (size_t g=0; g<n; g++)
-                piDotF += equilibriumFrequencies[g] * fc[g];
-            const double newTerm = nc * piDotF;
-            for (size_t a=0; a<n; a++)
-                {
-                const double* const row = tp + a * n;
-                double dot = 0.0;
-                for (size_t g=0; g<n; g++)
-                    dot += row[g] * fc[g];
-                fi[a] *= (hc * dot + newTerm);
-                }
-            }
-        }
-    const double* const fr = fWork.data() + (size_t)r * n;
-    double total = 0.0;
-    for (size_t a=0; a<n; a++)
-        total += equilibriumFrequencies[a] * fr[a];
-    return birthProbability[r] * total;
-}
-
-void TKF91StochasticMapping::buildEventTable(uint64_t emitMask, size_t column, std::vector<TKF91Event>& out) {
-
-    out.clear();
-    for (size_t r=0; r<numNodes; r++)
-        {
-        if ((emitMask & ~poSubtree[r]) != 0)
-            continue;
-        enumerateAlivePatterns((int)r, emitMask, patternWork);
-        for (uint64_t alive : patternWork)
-            {
-            const double w = patternWeight((int)r, alive, column);
-            if (w == 0.0)
-                continue;
-            TKF91Event e;
-            e.birthBit  = ((uint64_t)1 << r);
-            e.aliveMask = alive;
-            e.clearMask = poSubtree[r] | poDisjointLower[r];
-            e.weight    = w;
-            e.column    = (column == silentColumn) ? -1 : (int)column;
-            out.push_back(e);
-            }
-        }
-}
+// ------------------------------------------------------------ event tables
 
 void TKF91StochasticMapping::buildAllEventTables(void) {
 
-    // silent events do not depend on a column; column c uses site c for its leaf
-    // characters (its aliveMask leaves are the emitting leaves of column c)
-    buildEventTable(0, silentColumn, silentEvents);
+    // column c uses site c for its tip characters (the tips in its aliveMask
+    // are the emitting tips of column c). The silent events, which do not
+    // depend on a column, are built in TKF91Chain::buildChain.
     columnEventTables.assign(numSegments, std::vector<TKF91Event>());
     for (size_t c=0; c<numSegments; c++)
         buildEventTable(columnEmit[c], c, columnEventTables[c]);
@@ -499,7 +161,7 @@ void TKF91StochasticMapping::enumerateReachableStates(void) {
     // BFS from the all-alive state under silent events and every column emission
     states.clear();
     stateIndex.clear();
-    const uint64_t full = (numNodes == 64) ? ~(uint64_t)0 : (((uint64_t)1 << numNodes) - 1);
+    const uint64_t full = fullState();
 
     std::vector<uint64_t> frontier;
     auto push = [&](uint64_t s)
@@ -520,7 +182,7 @@ void TKF91StochasticMapping::enumerateReachableStates(void) {
             {
             for (const TKF91Event& e : silentEvents)
                 {
-                if (s & e.birthBit)
+                if (canHappen(s, e))
                     {
                     uint64_t s2 = applyEvent(s, e);
                     if (stateIndex.find(s2) == stateIndex.end())
@@ -535,7 +197,7 @@ void TKF91StochasticMapping::enumerateReachableStates(void) {
                 {
                 for (const TKF91Event& e : columnEventTables[c])
                     {
-                    if (s & e.birthBit)
+                    if (canHappen(s, e))
                         {
                         uint64_t s2 = applyEvent(s, e);
                         if (stateIndex.find(s2) == stateIndex.end())
@@ -572,7 +234,7 @@ void TKF91StochasticMapping::computeBackward(void) {
                 const uint64_t s = states[si];
                 double add = 0.0;
                 for (const TKF91Event& e : silentEvents)
-                    if (s & e.birthBit)
+                    if (canHappen(s, e))
                         add += e.weight * out[stateIndex[applyEvent(s, e)]];
                 nx[si] += add;
                 }
@@ -601,7 +263,7 @@ void TKF91StochasticMapping::computeBackward(void) {
             const uint64_t s = states[si];
             double v = 0.0;
             for (const TKF91Event& e : columnEventTables[c - 1])
-                if (s & e.birthBit)
+                if (canHappen(s, e))
                     v += e.weight * backward[c + 1][stateIndex[applyEvent(s, e)]];
             base[si] = v;
             }
@@ -615,8 +277,7 @@ void TKF91StochasticMapping::sampleEventSequence(std::vector<const TKF91Event*>&
 
     drawn.clear();
     const size_t C = numSegments;
-    const uint64_t full = (numNodes == 64) ? ~(uint64_t)0 : (((uint64_t)1 << numNodes) - 1);
-    uint64_t S = full;
+    uint64_t S = fullState();
     size_t c = 1;
 
     std::vector<const TKF91Event*> cand;
@@ -634,7 +295,7 @@ void TKF91StochasticMapping::sampleEventSequence(std::vector<const TKF91Event*>&
 
         // silent events (phase unchanged)
         for (const TKF91Event& e : silentEvents)
-            if (S & e.birthBit)
+            if (canHappen(S, e))
                 {
                 const uint64_t s2 = applyEvent(S, e);
                 cand.push_back(&e);
@@ -644,7 +305,7 @@ void TKF91StochasticMapping::sampleEventSequence(std::vector<const TKF91Event*>&
         // emit column c (phase -> c+1)
         if (c <= C)
             for (const TKF91Event& e : columnEventTables[c - 1])
-                if (S & e.birthBit)
+                if (canHappen(S, e))
                     {
                     const uint64_t s2 = applyEvent(S, e);
                     cand.push_back(&e);
@@ -692,7 +353,7 @@ void TKF91StochasticMapping::realizeLineage(const TKF91Event& ev, int lineageInd
 
     const size_t n = numStates;
     const uint64_t A = ev.aliveMask;
-    const int r = __builtin_ctzll(ev.birthBit);   // birth node = lowest set bit of birthBit
+    const int r = ev.birthNode;
 
     MappedLineage lin;
     lin.column = ev.column;
@@ -703,54 +364,10 @@ void TKF91StochasticMapping::realizeLineage(const TKF91Event& ev, int lineageInd
             lin.presence[i] = 1;
 
     // ---- layer 2a: peel this lineage (fill fWork for its alive nodes) ----
-    // recompute the same f used in patternWeight so we can FFBS the node states
-    const size_t lo = (size_t)r + 1 - poSubtreeSize[r];
-    for (size_t i=lo; i<=(size_t)r; i++)
-        {
-        if (((A >> i) & 1) == 0)
-            continue;
-        double* const fi = fWork.data() + i * n;
-        if (poSeqRow[i] >= 0)
-            {
-            // a tip (the root tip included); silent lineages have no tips
-            std::memset(fi, 0, n * sizeof(double));
-            const int col = (ev.column >= 0) ? ev.column : 0;
-            const size_t cs = (size_t)(*alignment)(poSeqRow[i], col);
-            fi[cs] = 1.0;
-            if (poIsLeaf[i])
-                continue;
-            }
-        else
-            {
-            for (size_t a=0; a<n; a++) fi[a] = 1.0;
-            }
-        for (int pass=0; pass<2; pass++)
-            {
-            const int c = (pass == 0) ? poLeft[i] : poRight[i];
-            if (c < 0)
-                continue;                       // the root tip has one descendant only
-            if (((A >> c) & 1) == 0)
-                {
-                const double e = extinctionProbability[c];
-                for (size_t a=0;a<n;a++) fi[a]*=e;
-                continue;
-                }
-            const double* const fc = fWork.data() + (size_t)c * n;
-            const double* const tp = poTiMatrix[c];
-            const double hc = homologousProbability[c];
-            const double nc = nonHomologousProbability[c];
-            double piDotF = 0.0;
-            for (size_t g=0; g<n; g++) piDotF += equilibriumFrequencies[g]*fc[g];
-            const double newTerm = nc * piDotF;
-            for (size_t a=0; a<n; a++)
-                {
-                const double* const row = tp + a*n;
-                double dot = 0.0;
-                for (size_t g=0; g<n; g++) dot += row[g]*fc[g];
-                fi[a] *= (hc*dot + newTerm);
-                }
-            }
-        }
+    // the same f that gave the weight of the event, so that the node states
+    // can be drawn from the top down. A silent lineage has no tips, so the
+    // column is not read for it.
+    peel(r, A, (ev.column >= 0) ? (size_t)ev.column : 0);
 
     // ---- layer 2b: FFBS node states, top (r) down ----
     // birth-node state ~ pi(a) f_r(a)
@@ -998,18 +615,11 @@ int TKF91StochasticMapping::drawFreshLinkSubstitutions(double segmentLength, int
 
 MappedHistory TKF91StochasticMapping::sampleHistory(void) {
 
-    tree = myTree->getTree(taxonMask);
-    if (tree == nullptr)
-        Msg::error("Could not find tree in TKF91 stochastic mapping");
-    alignment = myAlignment->getAlignment();
-    numSegments = alignment->getNumSegments();
-
-    initializeTopology();
-    setBirthDeathProbabilities();
-    setStationaryFrequencies();
-    cacheTransitionMatrices();
+    // the present tree and alignment of the word; then the tree coordinates,
+    // factors, columns and silent events
+    readTreeAndAlignment();
+    buildChain();
     cacheRateMatrix();
-    buildColumns();
     buildAllEventTables();
 
     enumerateReachableStates();
@@ -1018,8 +628,7 @@ MappedHistory TKF91StochasticMapping::sampleHistory(void) {
     if (const char* probe = std::getenv("TKF91_PROBE_NORMALIZER"))
         {
         (void)probe;
-        const uint64_t full = (numNodes==64)?~(uint64_t)0:(((uint64_t)1<<numNodes)-1);
-        double Z = immortalProbability * backward[1][stateIndex[full]];
+        double Z = immortalProbability * backward[1][stateIndex[fullState()]];
         std::fprintf(stderr, "NORMALIZER %.15e\n", Z);
         }
 
