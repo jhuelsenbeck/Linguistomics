@@ -55,7 +55,7 @@ class DiagnosticGraphSection: Content {
 
   override GetBody(ContentStyle style) = Block {
     AddGraph(style, "Partitions", Data.Rule.Partitions);
-    AddGraph(style, "Segment Property", VocalSegment.Features.Voiced);
+    AddGraph(style, "Segment Property", SegmentFeatures.Voiced);
     AddGraph(style, "Segment", VocalSegments.nya);
     var l = Data.LanguageSet[0];
     AddGraph(style, l.Name, l);
@@ -72,22 +72,12 @@ class DiagnosticsDocument: DocumentEntry {
 
   Constructor(in Guid id, ContentStyle style, ExperimentData data) {
     super.Constructor(id, "Diagnostics");
-    Description = "Summary of the data used in the experiment with diagnostic views";
+    Description = `Summary of the data used in the experiment with diagnostic views`;
     Data        = data;
     Display     = new(data);
     Search      = new;
     Style       = style;
   }
-
-  ShowSegmentTables = Block {
-    SegmentSet set = new(512);
-    MatchingVowels.ShowTable(Style, Display.DisplaySegments, set);
-    MatchingConsonants.PulmonicTable.ShowTable(Style, Data, set);
-    MatchingConsonants.NonPulmonicTable.ShowTable(Style, Data, set);
-    MatchingConsonants.PulmonicAffricatesTable.ShowTable(Style, Data, set);
-    MatchingConsonants.EjectiveAffricatesTable.ShowTable(Style, Data, set);
-    MatchingOther.ShowTable(Display.DisplaySegments, set);
-  };
 
   ShowQuery = Block {
     TextHeight: 14pt;
@@ -95,7 +85,7 @@ class DiagnosticsDocument: DocumentEntry {
     Paragraph {
       HBox {
         TextControl(new(ref Search.WordsContaining), 1", null, new Edge(1, 2)) {
-          "Find Words Containing";
+          `Find Words Containing`;
           Action: Actions.Refresh;
         };
 
@@ -118,23 +108,19 @@ class DiagnosticsDocument: DocumentEntry {
       new AppendixContent(Lang.UniqueSegments, Display.VocalSegmentTable),
       new SegmentAssignmentsFigure(Data),
       new SegmentTransitionFigure(Data),
-      new AppendixContent("Words containing each segment", Display.ShowWordsForEachSegment),
-      new AppendixContent("Word Lists by Language", DisplayWords.ShowWordsByLanguage(Style, Data)),
-      new AppendixContent("Segment Groups", ShowSegmentTables),
+      new AppendixContent(`Words containing each segment`, Display.ShowWordsForEachSegment),
+      new AppendixContent(`Word Lists by Language`, DisplayWords.ShowWordsByLanguage(Style, Data)),
       new AppendixContent(Lang.ConceptsUsed, AllWords.ShowTable(Style, Data, 10pt)),
-//      new ChangeA3Figure
 //      new AppendixContent(Lang.Languages, Display.ShowLanguageDetails(Style)),
-//      new("Euler Feature Diagram", new EulerDiagramClass().FeatureChart(Data)),
-//      new AppendixContent(Lang.Diacritics, MatchingDiacritics.ShowTable),
     ];
 
     if (Data.RawData) {
       content += [
    //     new AllFrequenciesFigure(Data),
 
-        new FrequencyFigure(new SegmentFrequencyChart(Data, false), "Segment Frequency"),
-        new FrequencyFigure(new SegmentFrequencyChart(Data, true), "Segment Frequency by Partition"),
-        new FrequencyFigure(new PartitionFrequencyChart(Data), "Partition Frequency"),
+        new FrequencyFigure(new SegmentFrequencyChart(Data, false), `Segment Frequency`),
+        new FrequencyFigure(new SegmentFrequencyChart(Data, true), `Segment Frequency by Partition`),
+        new FrequencyFigure(new PartitionFrequencyChart(Data), `Partition Frequency`),
         new CognateCoverage(Data),
         new ConceptGroupsFigure(Data)
       ];
@@ -179,7 +165,7 @@ class ChangeA3Figure: Content {
 
 class ConceptGroupsFigure: ExperimentContent {
   Constructor(ExperimentData data) {
-    super.Constructor(data, "Concept Groups");
+    super.Constructor(data, `Concept Groups`);
   }
 
   override GetBody(ContentStyle style) = Block {
@@ -222,12 +208,12 @@ class ConceptGroupsFigure: ExperimentContent {
 
 class CognateCoverage: ExperimentContent {
   Constructor(ExperimentData data) {
-    super.Constructor(data, "Cognate Coverage");
+    super.Constructor(data, `Cognate Coverage`);
   }
 
   override GetBody(ContentStyle style) = Block {
     style.HeadingPar(0) {
-      "By Language";
+      `By Language`;
     };
 
     Chart(100%, 3") {
@@ -249,7 +235,7 @@ class CognateCoverage: ExperimentContent {
 
 
     style.HeadingPar(0) {
-      "By Number of Languages";
+      `By Number of Languages`;
     };
 
     var count = new Vector<int>(Data.Taxa.Length+1, 0.0);
@@ -274,7 +260,7 @@ class CognateCoverage: ExperimentContent {
       XAxis: ChartAxis {
         0..<count.Length step 1;
       };
-      XLabel: "Languages Included";
+      XLabel: `Languages Included`;
 
       ChartSeries {
         count.ToArray;
@@ -303,7 +289,7 @@ class ConfigurationDocument: DocumentEntry {
   var TreeSet        TreeSet;
 
   Constructor(ExperimentData data, TreeSet treeset) {
-    super.Constructor(#7fc3842e-41d2-4b65-bcd0-be2fd9ede5b2#, "Configuration File");
+    super.Constructor(#7fc3842e-41d2-4b65-bcd0-be2fd9ede5b2#, `Configuration File`);
     Data    = data;
     TreeSet = treeset;
   }
@@ -320,7 +306,7 @@ class WordDocument: DocumentEntry {
   var SegmentPartition[] Partitions;
 
   Constructor(ExperimentData data, SegmentPartition[] partitions) {
-    super.Constructor(#a12b9731-b78e-49e1-986f-a72af5d1ec25#, "Word File");
+    super.Constructor(#a12b9731-b78e-49e1-986f-a72af5d1ec25#, `Word File`);
     Data       = data;
     Partitions = partitions;
   }
@@ -387,7 +373,7 @@ class WordDocument: DocumentEntry {
     TextHeight: 9pt;
 
     TextBlock {
-      Span {TextColor: Colors.Green; "// This file is a record of the experiment settings and data. Do not edit."};
+      Span {TextColor: Colors.Green; `// This file is a record of the experiment settings and data. Do not edit.`};
       Empty;
 
       Span {
@@ -454,12 +440,12 @@ class SegmentTransitionFigure: Content {
   var ExperimentData Data;
 
   Constructor(ExperimentData data) {
-    super.Constructor("Prior Segment Transition Counts");
+    super.Constructor(`Prior Segment Transition Counts`);
     Data = data;
   }
 
   override GetCaption(ContentStyle style) = Span {
-    "The number of times that a segment on the left vertical bar differs from any other other segment at the same position. The rates of transitions to and from gaps are ignored. Partitions are ordered by frequency of occurrance. Transition counts are shown in a scaled color box. The chart has diagonal symmetry.";
+    `The number of times that a segment on the left vertical bar differs from any other segment at the same position. The rates of transitions to and from gaps are ignored. Partitions are ordered by frequency of occurrence. Transition counts are shown in a scaled color box. The chart has diagonal symmetry.`;
   };
 
   override GetBody(ContentStyle style) = new PriorCount(Data).PartitionBox(style, new (ExtentWidth, ExtentHeight - 1.6"));

@@ -13,7 +13,7 @@ class AlignData {
 
   override GetLayoutTip = Span {
     TextDigits: 2;
-    "{0}% probability"(Prob*100);
+    `{0}% probability`(Prob*100);
   };
 }
 
@@ -288,12 +288,13 @@ class WorldLanguage: Fact {
     ImagePath = imagepath;
   }
 
-  override Icon GetIcon = Icons.language;
+  override Icon GetIcon = Icons.translate;
 
   virtual Description = null;
 
   override GetLayoutSpan = Span {
-    TipAction: this;
+    if (Description is valid)
+      TipAction: this;
     Name;
   };
 
@@ -373,7 +374,7 @@ class CognateWord: Fact {
 
       // Test that the word's text is the same as the segments converted back into text
       var view = Span {(each segments).Ipa};
-      System.Assert(Text == (view as string), "Round-trip error with text {0}-{1}"(Text, view), Text);
+      System.Assert(Text == (view as string), `Round-trip error with text {0}-{1}`(Text, view), Text);
       Connect;
     }
     else
@@ -700,7 +701,7 @@ class ExperimentData {
       var confidence = conceptvar.?Confidence ?? 0;
       var good       = exists conceptvar.?WordType and
                        exists conceptvar.?WordGroup;
-      System.Assert(good, "Improper concept", conceptvar);
+      System.Assert(good, `Improper concept`, conceptvar);
 
       if (good and confidence > 0 and conceptvar.WordGroup.HasFlag(includewords)) {
         var concept = new Concept(cvar);
@@ -754,19 +755,21 @@ class ExperimentData {
   }
 
   void ReadExperiment {
-    var run = ReadScript(WordFilePath).Root;
+    var build = ReadScript(WordFilePath);
 
-    RunSettings = run.RunSettings;
-    AddLanguageSet(run.LanguageSet);
+    RunSettings = build.GetValue("RunSettings");
+    AddLanguageSet(build.GetValue("LanguageSet"));
 
-    var slist  = new List<SegmentPart>(run.Segments.Length);
+    var segments = build.GetValue("Segments");
+
+    var slist  = new List<SegmentPart>(segments.Length);
     var lookup = new StringDictionary<VocalSegment>(VocalSegments.Length);
     foreach (var segment in VocalSegments) {
       if (segment.Ipa is valid)
         lookup.Add(segment, segment.Ipa);
     }
 
-    foreach (var text in run.Segments) {
+    foreach (var text in segments) {
       var s = lookup.GetValue(text);
       if (s is valid)
         slist.Add(new SegmentPart(s));
@@ -776,7 +779,7 @@ class ExperimentData {
 
     UniqueSegments = slist.ToArray;
 
-    var concepts = attribute(run.Concepts);
+    var concepts = build.GetAttribute("Concepts");
     UsedConcepts = new(concepts.Length);
     UsedCognates = new(concepts.Length * 2);
 
