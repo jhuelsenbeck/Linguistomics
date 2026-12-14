@@ -59,9 +59,9 @@ void ThreadPool::pushTask(ThreadTask* task) {
 
     std::lock_guard<std::mutex> lock(mutex);
     
-    // check for queue overflow
+    // a full queue gets twice the room
     if (queueSize >= queueCapacity)
-        Msg::error("ThreadPool queue overflow");
+        growQueue();
     
     // add to circular buffer (fast modulo via bitmask)
     taskQueue[queueTail] = task;
@@ -71,6 +71,20 @@ void ThreadPool::pushTask(ThreadTask* task) {
     
     // wake one waiting worker
     taskAvailable.notify_one();
+}
+
+/* Double the size of the circular buffer. The tasks keep their order. The
+   caller holds the mutex. */
+void ThreadPool::growQueue(void) {
+
+    std::vector<ThreadTask*> bigger(2 * queueCapacity, nullptr);
+    for (size_t i = 0; i < queueSize; i++)
+        bigger[i] = taskQueue[(queueHead + i) & queueMask];
+    taskQueue.swap(bigger);
+    queueHead = 0;
+    queueTail = queueSize;
+    queueCapacity *= 2;
+    queueMask = queueCapacity - 1;
 }
 
 ThreadTask* ThreadPool::popTask(void) {
@@ -163,6 +177,9 @@ void ThreadPool::pushTask(ThreadTask* task) {
 
     // execute immediately in serial mode
     task->run();
+}
+
+void ThreadPool::growQueue(void) {
 }
 
 ThreadTask* ThreadPool::popTask(void) {

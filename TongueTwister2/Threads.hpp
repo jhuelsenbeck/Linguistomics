@@ -5,6 +5,7 @@
 #include <mutex> 
 #include <condition_variable>
 #include <atomic>
+#include <vector>
 #include "MathCache.hpp"
 
 
@@ -57,8 +58,10 @@ class ThreadPool {
     private:
         void                    worker(void);
         ThreadTask*             popTask(void);
-        static constexpr size_t queueCapacity = 1024;           // cache-friendly circular buffer for tasks
-        static constexpr size_t queueMask = queueCapacity - 1;  // note the queueCapacity size must be power of 2 for fast modulo via bitwise AND
+        void                    growQueue(void);
+        static constexpr size_t initialQueueCapacity = 1024;    // the circular buffer starts with this many slots and doubles when it is full
+        size_t                  queueCapacity = initialQueueCapacity;   // the number of slots; always a power of 2 for fast modulo via bitwise AND
+        size_t                  queueMask = initialQueueCapacity - 1;
         std::atomic<size_t>     tasksInFlight;                  // tasks queued + tasks being executed
         size_t                  queueHead;                      // next slot to read from
         size_t                  queueTail;                      // next slot to write to
@@ -69,7 +72,7 @@ class ThreadPool {
         std::condition_variable taskAvailable;                  // signaled when queue non-empty
         std::condition_variable allComplete;                    // signaled when tasksInFlight hits 0
         std::atomic<bool>       running;                        // 1 byte
-        ThreadTask*             taskQueue[queueCapacity];
+        std::vector<ThreadTask*> taskQueue = std::vector<ThreadTask*>(initialQueueCapacity, nullptr);   // circular buffer for tasks
 };
 
 
