@@ -1,6 +1,7 @@
 #ifndef UserSettings_hpp
 #define UserSettings_hpp
 
+#include <set>
 #include <string>
 #include "json.hpp"
 
@@ -51,10 +52,12 @@ class UserSettings {
                                 UserSettings(void);
                                 UserSettings(const UserSettings& s) = delete;
         void                    readJsonSettings(void);
+        bool                    isGivenOnCommandLine(const char* option) const;
         std::string             getVariable(nlohmann::json& settings, const char *name);
         std::string             outFile;
         std::string             dataFile;
         std::string             executablePath;
+        std::set<std::string>   givenOnCommandLine;     // the options given on the command line, by their short names
         double                  branchLengthLambda;
         int                     checkPointFrequency;
         int                     numIndelCategories;

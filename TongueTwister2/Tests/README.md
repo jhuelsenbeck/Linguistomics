@@ -237,6 +237,18 @@ A run with mapping on draws different random numbers than before, so its
 output for a given seed is not what the earlier program wrote. With
 `--map-freq 0` it is.
 
+## Settings on the command line and in the JSON file
+
+Most settings can be given on the command line or in the JSON file (the
+model, the topology and the number of rate categories at its top level;
+the seed, the number of cycles and the frequencies in `"McmcSettings"`).
+A setting in the JSON file used to replace the same option on the command
+line, without a message: with `"NumCycles": 5000000` in the file,
+`--num-cycles 3000` ran five million cycles. Now an option given on the
+command line is used, a setting in the JSON file is used when its option
+is not given, and the default is used when neither is there. A run that
+gives only the data file and the output name does what it did before.
+
 ## Gamma-distributed substitution rates
 
 Off unless asked for: `--gamma-sub K` on the command line, or

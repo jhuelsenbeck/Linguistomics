@@ -276,10 +276,29 @@ void UserSettings::readCommandLineArguments(int argc, char* argv[]) {
     std::string marginalStr = program.get<std::string>("-z");
     calculateMarginalLikelihood = (marginalStr == "yes");
     
-    // read settings from JSON file (these override command-line arguments)
+    // The options that were given on the command line. A setting in the JSON
+    // file is used only if its option is not one of them, so that the order
+    // is: the default, then the JSON file, then the command line.
+    static const char* const options[] = { "-m", "-ei", "-l", "-lc", "-t", "-c", "-g", "-z", "-e", "-n", "-p", "-s", "-h",
+                                           "-fb", "-pbl", "-tl", "-bl", "-sl" };
+    givenOnCommandLine.clear();
+    for (const char* option : options)
+        {
+        if (program.is_used(option))
+            givenOnCommandLine.insert(option);
+        }
+
+    // read settings from the JSON file
     readJsonSettings();
 }
 
+bool UserSettings::isGivenOnCommandLine(const char* option) const {
+
+    return givenOnCommandLine.find(option) != givenOnCommandLine.end();
+}
+
+/* Read the settings of the JSON file. A setting is used unless its option
+   was given on the command line. */
 void UserSettings::readJsonSettings(void) {
 
     std::string fn = getDataFile();
@@ -296,7 +315,7 @@ void UserSettings::readJsonSettings(void) {
     
     // read the model settings
     auto it = j.find("OnlyCompleteWords");
-    if (it != j.end())
+    if (it != j.end() && isGivenOnCommandLine("-c") == false)
         {
         std::string res = getVariable(j, "OnlyCompleteWords");
         if (res == "no")
@@ -308,7 +327,7 @@ void UserSettings::readJsonSettings(void) {
         }
 
     it = j.find("Model");
-    if (it != j.end())
+    if (it != j.end() && isGivenOnCommandLine("-m") == false)
         {
         std::string res = getVariable(j, "Model");
         if (res == "jc69")
@@ -324,7 +343,7 @@ void UserSettings::readJsonSettings(void) {
         }
 
     it = j.find("Clock");
-    if (it != j.end())
+    if (it != j.end() && isGivenOnCommandLine("-lc") == false)
         {
         std::string res = getVariable(j, "Clock");
         if (res == "no")
@@ -338,7 +357,7 @@ void UserSettings::readJsonSettings(void) {
         }
 
     it = j.find("Topology");
-    if (it != j.end())
+    if (it != j.end() && isGivenOnCommandLine("-t") == false)
         {
         std::string res = getVariable(j, "Topology");
         if (res == "no")
@@ -350,7 +369,7 @@ void UserSettings::readJsonSettings(void) {
         }
 
     it = j.find("Eigen");
-    if (it != j.end())
+    if (it != j.end() && isGivenOnCommandLine("-ei") == false)
         {
         std::string res = getVariable(j, "Eigen");
         if (res == "no")
@@ -362,7 +381,7 @@ void UserSettings::readJsonSettings(void) {
         }
 
     it = j.find("GammaCategories");
-    if (it != j.end())
+    if (it != j.end() && isGivenOnCommandLine("-g") == false)
         {
         numRateCategories = j["GammaCategories"];
         if (numRateCategories < 1 || numRateCategories > maxNumRateCategories)
@@ -370,7 +389,7 @@ void UserSettings::readJsonSettings(void) {
         }
 
     it = j.find("BrlenPriorVal");
-    if (it != j.end())
+    if (it != j.end() && isGivenOnCommandLine("-l") == false)
         branchLengthLambda = j["BrlenPriorVal"];
    
     // read the MCMC settings
@@ -386,7 +405,7 @@ void UserSettings::readJsonSettings(void) {
             }
 
         it2 = jsonSettings.find("CalcMarginal");
-        if (it2 != jsonSettings.end())
+        if (it2 != jsonSettings.end() && isGivenOnCommandLine("-z") == false)
             {
             std::string res = getVariable(jsonSettings, "CalcMarginal");
             if (res == "no")
@@ -398,23 +417,23 @@ void UserSettings::readJsonSettings(void) {
             }
             
         it2 = jsonSettings.find("Seed");
-        if (it2 != jsonSettings.end())
+        if (it2 != jsonSettings.end() && isGivenOnCommandLine("-e") == false)
             seed = jsonSettings["Seed"];
 
         it2 = jsonSettings.find("NumCycles");
-        if (it2 != jsonSettings.end())
+        if (it2 != jsonSettings.end() && isGivenOnCommandLine("-n") == false)
             numMcmcCycles = jsonSettings["NumCycles"];
 
         it2 = jsonSettings.find("PrintFreq");
-        if (it2 != jsonSettings.end())
+        if (it2 != jsonSettings.end() && isGivenOnCommandLine("-p") == false)
             printFrequency = jsonSettings["PrintFreq"];
 
         it2 = jsonSettings.find("SampleFreq");
-        if (it2 != jsonSettings.end())
+        if (it2 != jsonSettings.end() && isGivenOnCommandLine("-s") == false)
             sampleFrequency = jsonSettings["SampleFreq"];
 
         it2 = jsonSettings.find("MappingFreq");
-        if (it2 != jsonSettings.end())
+        if (it2 != jsonSettings.end() && isGivenOnCommandLine("-h") == false)
             mappingFrequency = jsonSettings["MappingFreq"];
 
         it2 = jsonSettings.find("CheckPtFreq");
@@ -425,27 +444,27 @@ void UserSettings::readJsonSettings(void) {
             }
 
         it2 = jsonSettings.find("BrlenPriorVal");
-        if (it2 != jsonSettings.end())
+        if (it2 != jsonSettings.end() && isGivenOnCommandLine("-l") == false)
             branchLengthLambda = jsonSettings["BrlenPriorVal"];
             
         it2 = jsonSettings.find("FirstBurnLength");
-        if (it2 != jsonSettings.end())
+        if (it2 != jsonSettings.end() && isGivenOnCommandLine("-fb") == false)
             firstBurnLength = jsonSettings["FirstBurnLength"];
 
         it2 = jsonSettings.find("TuneLength");
-        if (it2 != jsonSettings.end())
+        if (it2 != jsonSettings.end() && isGivenOnCommandLine("-tl") == false)
             tuneLength = jsonSettings["TuneLength"];
 
         it2 = jsonSettings.find("PreburnLength");
-        if (it2 != jsonSettings.end())
+        if (it2 != jsonSettings.end() && isGivenOnCommandLine("-pbl") == false)
             preburninLength = jsonSettings["PreburnLength"];
             
         it2 = jsonSettings.find("BurnLength");
-        if (it2 != jsonSettings.end())
+        if (it2 != jsonSettings.end() && isGivenOnCommandLine("-bl") == false)
             burnLength = jsonSettings["BurnLength"];
             
         it2 = jsonSettings.find("SampleLength");
-        if (it2 != jsonSettings.end())
+        if (it2 != jsonSettings.end() && isGivenOnCommandLine("-sl") == false)
             sampleLength = jsonSettings["SampleLength"];
             
         it2 = jsonSettings.find("NumChains");
