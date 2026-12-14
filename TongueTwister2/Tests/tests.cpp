@@ -14,6 +14,8 @@
           tt2tests tiprobs tiprobs_reference.txt
           tt2tests generalmodel toy4.json
           tt2tests paths
+          tt2tests families
+          tt2tests histories toy4.json [toy4_gamma_reference.txt]
 
    where <test> is one of
 
@@ -121,6 +123,37 @@
    probability 2e-7, which a method that simulates forward and rejects
    cannot do in a million tries. Every history must also start and end in the given states
    and have its events in order.
+
+   The test "families" is about the insertions and deletions the mapper
+   puts on a branch (TKF91StochasticMapping::sampleFamily). It needs no
+   model and no file. A family is a link at the upper end of a branch and
+   the links inserted, directly or through other inserted links, to its
+   right. The mapper draws a family given whether its first link is at the
+   lower end and how many of its other links are. The test simulates the
+   birth-death process of a family with nothing given, a step at a time,
+   sorts the results by those two numbers, and compares each class with
+   draws of the mapper for the class:
+
+     - the number of links inserted and the number deleted,
+     - the sum of the insertion times and the sum of the lifetimes,
+     - the deletion time of the first link,
+     - the insertion times of the leftmost and the rightmost link at the
+       lower end.
+
+   It does so for a link that can be deleted and for the one that cannot,
+   and for three pairs of rates and a branch length. Every family the
+   mapper draws must also give its links at the lower end in the right
+   order when its insertions are applied one after the other.
+
+   The test "histories" draws histories of every word of toy4.json and
+   checks each one through its JSON record, as a reader of the mapping
+   files would: on every branch, the events applied in order to the links
+   at the upper end must give the links at the lower end, with their
+   states; the times must be in order and on the branch; the links at a
+   tip must be the residues of the taxon in the alignment; a link must be
+   inserted at most once, and deleted at most once on a branch. It prints
+   the mean numbers of events. With a gamma reference file the model has that
+   number of rate categories.
 
    The program returns 0 when the test passes and 1 when it fails.
    Run all of them with "make test". */
@@ -1715,6 +1748,410 @@ static bool testPaths(void) {
     return passed;
 }
 
+/* Test "families": see the comment at the top of the file. */
+
+struct FamilyMeasures {
+
+    double  v[7];
+    bool    has[7];
+};
+
+static const char* familyMeasureNames[7] = { "links inserted", "links deleted", "sum of the insertion times", "deletion time of the first link",
+                                             "insertion time of the leftmost link at the end", "insertion time of the rightmost link at the end", "sum of the lifetimes" };
+
+static FamilyMeasures measureFamily(const std::vector<MappedBranchLink>& links, const std::vector<int>& survivors, double T) {
+
+    FamilyMeasures m;
+    for (int k=0; k<7; k++)
+        {
+        m.v[k] = 0.0;
+        m.has[k] = true;
+        }
+    m.v[0] = (double)links.size() - 1.0;
+    for (size_t i=1; i<links.size(); i++)
+        {
+        m.v[2] += links[i].birth;
+        if (links[i].death >= 0.0)
+            {
+            m.v[1] += 1.0;
+            m.v[6] += links[i].death - links[i].birth;
+            }
+        else
+            m.v[6] += T - links[i].birth;
+        }
+    m.v[3] = links[0].death;
+    m.has[3] = (links[0].death >= 0.0);
+    m.has[4] = m.has[5] = (survivors.empty() == false);
+    if (survivors.empty() == false)
+        {
+        m.v[4] = links[(size_t)survivors.front()].birth;
+        m.v[5] = links[(size_t)survivors.back()].birth;
+        }
+    return m;
+}
+
+/* One family by a plain simulation of the process: every link has a link
+   inserted to its right at rate lambda and is deleted at rate mu, except
+   that the first link is not deleted if it is the immortal one. */
+static void simulateFamily(RandomVariable& rng, double lambda, double mu, double T, bool immortal,
+                           std::vector<MappedBranchLink>& links, std::vector<int>& survivors, bool& founderSurvives) {
+
+    links.clear();
+    MappedBranchLink founder = { -1, 0.0, -1.0 };
+    links.push_back(founder);
+    std::vector<int> order(1, 0);       // the links that are present, from left to right
+    double t = 0.0;
+    for (;;)
+        {
+        const size_t n = order.size();
+        const bool founderPresent = (n > 0 && order[0] == 0);
+        const size_t numMortal = n - ((immortal == true && founderPresent == true) ? 1 : 0);
+        const double rate = lambda * (double)n + mu * (double)numMortal;
+        if (!(rate > 0.0))
+            break;
+        t += -std::log(1.0 - rng.uniformRv()) / rate;
+        if (t >= T)
+            break;
+        double u = rng.uniformRv() * rate;
+        if (u < lambda * (double)n)
+            {
+            const size_t k = std::min((size_t)(u / lambda), n - 1);
+            MappedBranchLink child = { order[k], t, -1.0 };
+            links.push_back(child);
+            order.insert(order.begin() + (std::ptrdiff_t)k + 1, (int)links.size() - 1);
+            }
+        else
+            {
+            u -= lambda * (double)n;
+            size_t k = std::min((size_t)(u / mu), numMortal - 1);
+            if (immortal == true && founderPresent == true)
+                k++;
+            links[(size_t)order[k]].death = t;
+            order.erase(order.begin() + (std::ptrdiff_t)k);
+            }
+        }
+    founderSurvives = (order.empty() == false && order[0] == 0);
+    survivors.assign(order.begin() + (founderSurvives ? 1 : 0), order.end());
+}
+
+/* The links at the lower end, in order, worked out from the insertions and
+   deletions alone, must be those in survivors. */
+static bool familyOrderIsRight(const std::vector<MappedBranchLink>& links, const std::vector<int>& survivors, double T) {
+
+    std::vector<std::pair<double,int>> births;
+    for (size_t i=1; i<links.size(); i++)
+        births.push_back(std::make_pair(links[i].birth, (int)i));
+    std::sort(births.begin(), births.end());
+    std::vector<int> order(1, 0);
+    for (size_t i=0; i<births.size(); i++)
+        {
+        const MappedBranchLink& b = links[(size_t)births[i].second];
+        const MappedBranchLink& parent = links[(size_t)b.parent];
+        const double t = births[i].first;
+        if (!(t >= 0.0) || !(t <= T) || (b.death >= 0.0 && (b.death < t || b.death > T)))
+            return false;
+        if (parent.birth > t || (parent.death >= 0.0 && parent.death < t))
+            return false;               // the parent is not present when the link is inserted
+        size_t at = 0;
+        while (at < order.size() && order[at] != b.parent)
+            at++;
+        if (at == order.size())
+            return false;
+        order.insert(order.begin() + (std::ptrdiff_t)at + 1, births[i].second);
+        }
+    std::vector<int> left;
+    for (size_t i=0; i<order.size(); i++)
+        {
+        if (order[i] != 0 && links[(size_t)order[i]].death < 0.0)
+            left.push_back(order[i]);
+        }
+    return left == survivors;
+}
+
+static bool testFamilies(void) {
+
+    struct Case { double lambda; double mu; double length; };
+    const Case cases[3] = { { 1.0, 1.5, 0.8 }, { 0.17, 0.21, 3.0 }, { 0.9, 1.0, 5.0 } };
+    const long numPlain = 1500000;      // plain simulations for each case and kind of first link
+    const long numDrawn = 60000;        // draws of the mapper for each class
+    const double minInClass = 2000.0;   // classes with fewer plain simulations are not compared
+    const size_t maxOthers = 4;
+
+    RandomVariable rng(1991);
+    std::vector<MappedBranchLink> links;
+    std::vector<int> survivors;
+    bool ok = true;
+    double worst = 0.0;
+    long numCompared = 0, numClasses = 0;
+
+    for (const Case& cs : cases)
+        {
+        for (int immortal=0; immortal<2; immortal++)
+            {
+            // the plain simulations, by class: (is the first link at the lower end, number of other links there)
+            std::map<std::pair<int,size_t>, std::vector<RunningMoments>> plain;
+            for (long i=0; i<numPlain; i++)
+                {
+                bool founderSurvives = false;
+                simulateFamily(rng, cs.lambda, cs.mu, cs.length, immortal == 1, links, survivors, founderSurvives);
+                if (survivors.size() > maxOthers)
+                    continue;
+                std::vector<RunningMoments>& s = plain[std::make_pair(founderSurvives ? 1 : 0, survivors.size())];
+                s.resize(7);
+                const FamilyMeasures m = measureFamily(links, survivors, cs.length);
+                for (int k=0; k<7; k++)
+                    if (m.has[k] == true)
+                        s[(size_t)k].add(m.v[k]);
+                }
+
+            for (auto& entry : plain)
+                {
+                const bool founderSurvives = (entry.first.first == 1);
+                const size_t numOthers = entry.first.second;
+                if (entry.second[0].n < minInClass)
+                    continue;
+                numClasses++;
+
+                std::vector<RunningMoments> drawn(7);
+                for (long i=0; i<numDrawn; i++)
+                    {
+                    TKF91StochasticMapping::sampleFamily(cs.lambda, cs.mu, cs.length, founderSurvives, numOthers, &rng, links, survivors);
+                    if (survivors.size() != numOthers || (links[0].death < 0.0) != founderSurvives || familyOrderIsRight(links, survivors, cs.length) == false)
+                        {
+                        std::cout << "      a family with the wrong links at the lower end: lambda " << cs.lambda << ", mu " << cs.mu << ", length " << cs.length
+                                  << ", first link " << (founderSurvives ? "present" : "deleted") << ", " << numOthers << " other links" << std::endl;
+                        return false;
+                        }
+                    const FamilyMeasures m = measureFamily(links, survivors, cs.length);
+                    for (int k=0; k<7; k++)
+                        if (m.has[k] == true)
+                            drawn[(size_t)k].add(m.v[k]);
+                    }
+
+                for (int k=0; k<7; k++)
+                    {
+                    RunningMoments& a = entry.second[(size_t)k];
+                    RunningMoments& b = drawn[(size_t)k];
+                    if (a.n < minInClass || b.n < minInClass)
+                        continue;
+                    const double se = std::sqrt(a.variance() / a.n + b.variance() / b.n);
+                    const double limit = 5.0 * se + 1.0e-12;
+                    const double fraction = std::fabs(a.mean() - b.mean()) / limit;
+                    worst = std::max(worst, fraction);
+                    numCompared++;
+                    if (fraction > 1.0)
+                        {
+                        ok = false;
+                        std::cout << "      lambda " << cs.lambda << ", mu " << cs.mu << ", length " << cs.length << ", " << (immortal == 1 ? "immortal" : "mortal")
+                                  << " first link, " << (founderSurvives ? "present" : "deleted") << " at the lower end, " << numOthers << " other links: "
+                                  << familyMeasureNames[k] << " " << b.mean() << ", plain simulation " << a.mean() << " (limit of the difference " << limit << ")" << std::endl;
+                        }
+                    }
+                }
+            }
+        std::cout << "      lambda " << cs.lambda << ", mu " << cs.mu << ", branch length " << cs.length << ": done" << std::endl;
+        }
+
+    std::cout << "      " << numClasses << " classes, " << numCompared << " comparisons" << std::endl;
+    std::cout << "      largest difference from the plain simulation, as a fraction of its limit: " << worst << " (must be less than 1)" << std::endl;
+    return ok && numCompared > 0;
+}
+
+/* Test "histories": see the comment at the top of the file. */
+static bool testHistories(Model& model) {
+
+    const long numHistories = 3000;     // for each word
+    std::vector<ParameterAlignment*> alns = alignmentParameters(model);
+    const std::vector<TKF91StochasticMapping*>& mappers = model.getMappers();
+    if (mappers.empty() == true || mappers.size() != alns.size())
+        {
+        std::cout << "      " << mappers.size() << " mappers for " << alns.size() << " words" << std::endl;
+        return false;
+        }
+
+    std::map<std::string,long> faults;
+    double numInsertions = 0.0, numDeletions = 0.0, numSubstitutions = 0.0, numHidden = 0.0, numLinks = 0.0;
+    long numDrawn = 0;
+
+    for (size_t w=0; w<mappers.size(); w++)
+        {
+        TKF91StochasticMapping* mapper = mappers[w];
+        ParameterAlignment* alnParm = nullptr;
+        for (ParameterAlignment* a : alns)
+            if ((int)a->getCognateIndex() == mapper->getCognateIndex())
+                alnParm = a;
+        if (alnParm == nullptr)
+            {
+            std::cout << "      no alignment for mapper " << w << std::endl;
+            return false;
+            }
+        Alignment* aln = alnParm->getAlignment();
+
+        for (long h=0; h<numHistories; h++)
+            {
+            const MappedHistory hist = mapper->sampleHistory();
+            const nlohmann::json rec = mapper->historyToJson(hist, mapper->getCognateIndex(), h);
+            numDrawn++;
+
+            const std::vector<int> parent = rec["tree"]["parent"].get<std::vector<int>>();
+            const std::vector<int> leafRow = rec["tree"]["leafRow"].get<std::vector<int>>();
+            const std::vector<double> brlen = rec["tree"]["branchLength"].get<std::vector<double>>();
+            const size_t numNodes = parent.size();
+            const size_t numColumns = rec["alignment"]["numColumns"].get<size_t>();
+            const int numLinksOfRecord = rec["numLinks"].get<int>();
+            numLinks += numLinksOfRecord;
+            numHidden += rec["numHiddenLinks"].get<double>();
+            if (numColumns != aln->getNumSegments())
+                faults["number of columns"]++;
+
+            // the sequence at every node: the lineages are in the order of the sequence
+            std::vector<std::vector<int>> seqLinks(numNodes), seqStates(numNodes), seqColumns(numNodes);
+            int lastColumn = -1;
+            for (const nlohmann::json& lin : rec["lineages"])
+                {
+                const std::vector<int> presence = lin["presence"].get<std::vector<int>>();
+                const std::vector<int> nodeState = lin["nodeState"].get<std::vector<int>>();
+                const std::vector<int> nodeLink = lin["nodeLink"].get<std::vector<int>>();
+                const int column = lin["column"].get<int>();
+                if (column >= 0)
+                    {
+                    if (column != lastColumn + 1)
+                        faults["columns not in order"]++;
+                    lastColumn = column;
+                    }
+                for (size_t i=0; i<numNodes; i++)
+                    {
+                    if (presence[i] == 0)
+                        {
+                        if (nodeLink[i] != -1 || nodeState[i] != -1)
+                            faults["link or state where the lineage is absent"]++;
+                        continue;
+                        }
+                    if (nodeLink[i] < 0 || nodeLink[i] >= numLinksOfRecord)
+                        faults["link number out of range"]++;
+                    seqLinks[i].push_back(nodeLink[i]);
+                    seqStates[i].push_back(nodeState[i]);
+                    seqColumns[i].push_back(column);
+                    }
+                }
+            if (lastColumn + 1 != (int)numColumns)
+                faults["a column without a lineage"]++;
+
+            // a tip has the residues of its taxon
+            for (size_t i=0; i<numNodes; i++)
+                {
+                if (leafRow[i] < 0)
+                    continue;
+                size_t at = 0;
+                for (size_t col=0; col<numColumns; col++)
+                    {
+                    const int residue = (*aln)((size_t)leafRow[i], col);
+                    if (residue < 0 || residue >= (int)model.getNumStates())
+                        continue;       // a gap
+                    if (at >= seqColumns[i].size() || seqColumns[i][at] != (int)col || seqStates[i][at] != residue)
+                        {
+                        faults["tip is not the row of the alignment"]++;
+                        break;
+                        }
+                    at++;
+                    }
+                if (at != seqColumns[i].size())
+                    faults["tip is not the row of the alignment"]++;
+                }
+
+            // the events of every branch lead from the upper end to the lower end
+            std::vector<std::vector<nlohmann::json>> onBranch(numNodes);
+            for (const nlohmann::json& e : rec["events"])
+                onBranch[e["branch"].get<size_t>()].push_back(e);
+            std::vector<char> inserted((size_t)numLinksOfRecord, 0), deleted;
+            for (size_t v=0; v<numNodes; v++)
+                {
+                deleted.assign((size_t)numLinksOfRecord, 0);
+                if (parent[v] < 0)
+                    {
+                    if (onBranch[v].empty() == false)
+                        faults["event above the root"]++;
+                    continue;
+                    }
+                std::vector<int> links = seqLinks[(size_t)parent[v]], states = seqStates[(size_t)parent[v]];
+                double t = 0.0;
+                for (const nlohmann::json& e : onBranch[v])
+                    {
+                    const std::string kind = e["kind"].get<std::string>();
+                    const double time = e["time"].get<double>();
+                    const int link = e["link"].get<int>();
+                    if (!(time >= t) || !(time <= brlen[v] + 1.0e-12))
+                        faults["time not in order or not on the branch"]++;
+                    t = time;
+                    if (link < 0 || link >= numLinksOfRecord)
+                        {
+                        faults["link number out of range"]++;
+                        continue;
+                        }
+                    size_t at = 0;
+                    if (kind == "insertion")
+                        {
+                        numInsertions += 1.0;
+                        const int after = e["after"].get<int>();
+                        if (inserted[(size_t)link] != 0)
+                            faults["link inserted twice"]++;
+                        inserted[(size_t)link] = 1;
+                        if (after >= 0)
+                            {
+                            while (at < links.size() && links[at] != after)
+                                at++;
+                            if (at == links.size())
+                                {
+                                faults["inserted after a link that is not present"]++;
+                                continue;
+                                }
+                            at++;
+                            }
+                        links.insert(links.begin() + (std::ptrdiff_t)at, link);
+                        states.insert(states.begin() + (std::ptrdiff_t)at, e["to"].get<int>());
+                        continue;
+                        }
+                    while (at < links.size() && links[at] != link)
+                        at++;
+                    if (at == links.size() || states[at] != e["from"].get<int>())
+                        {
+                        faults["event does not start from the state of its link"]++;
+                        continue;
+                        }
+                    if (kind == "deletion")
+                        {
+                        numDeletions += 1.0;
+                        if (deleted[(size_t)link] != 0)
+                            faults["link deleted twice on a branch"]++;
+                        deleted[(size_t)link] = 1;
+                        links.erase(links.begin() + (std::ptrdiff_t)at);
+                        states.erase(states.begin() + (std::ptrdiff_t)at);
+                        }
+                    else if (kind == "substitution")
+                        {
+                        numSubstitutions += 1.0;
+                        if (e["to"].get<int>() == states[at])
+                            faults["substitution to the same state"]++;
+                        states[at] = e["to"].get<int>();
+                        }
+                    else
+                        faults["unknown kind of event"]++;
+                    }
+                if (links != seqLinks[v] || states != seqStates[v])
+                    faults["events do not give the lower end of the branch"]++;
+                }
+            }
+        }
+
+    std::cout << "      " << numDrawn << " histories of " << mappers.size() << " words" << std::endl;
+    std::cout << "      for each history, on average: " << numLinks / numDrawn << " links, " << numInsertions / numDrawn << " insertions, "
+              << numDeletions / numDrawn << " deletions, " << numSubstitutions / numDrawn << " substitutions, "
+              << numHidden / numDrawn << " links inserted and deleted on the same branch" << std::endl;
+    for (auto& f : faults)
+        std::cout << "      FAULT: " << f.first << " (" << f.second << " times)" << std::endl;
+    return faults.empty() && numDrawn > 0;
+}
+
 /* Test "generalmodel": see the comment at the top of the file. */
 static bool testGeneralModel(Model& model, RandomVariable& rng) {
 
@@ -1841,10 +2278,13 @@ int main(int argc, char* argv[]) {
     if (argc == 2 && std::string(argv[1]) == "paths")
         return report("substitution histories given the states at both ends", testPaths()) ? 0 : 1;
 
+    if (argc == 2 && std::string(argv[1]) == "families")
+        return report("insertions and deletions on a branch given its two ends", testFamilies()) ? 0 : 1;
+
     if (argc == 3 && std::string(argv[1]) == "tiprobs")
         return report("transition probabilities from the eigen system", testTransitionProbabilities(argv[2])) ? 0 : 1;
 
-    const bool needsNoReference = (argc == 3 && (std::string(argv[1]) == "topology" || std::string(argv[1]) == "generalmodel"));
+    const bool needsNoReference = (argc == 3 && (std::string(argv[1]) == "topology" || std::string(argv[1]) == "generalmodel" || std::string(argv[1]) == "histories"));
     if (argc != 4 && needsNoReference == false)
         {
         std::cout << "usage: tt2tests <likelihood|alignment|branchprior|indelrates> toy3.json toy3_reference.txt" << std::endl;
@@ -1855,6 +2295,8 @@ int main(int argc, char* argv[]) {
         std::cout << "       tt2tests tiprobs tiprobs_reference.txt" << std::endl;
         std::cout << "       tt2tests generalmodel toy4.json" << std::endl;
         std::cout << "       tt2tests paths" << std::endl;
+        std::cout << "       tt2tests families" << std::endl;
+        std::cout << "       tt2tests histories toy4.json [toy4_gamma_reference.txt]" << std::endl;
         return 1;
         }
     std::string test = argv[1];
@@ -1863,9 +2305,9 @@ int main(int argc, char* argv[]) {
     JsonData& jd = JsonData::jsonInstance();
     jd.readJsonFile(argv[2]);
     std::map<std::string,double> ref;
-    if (test != "subtrees" && needsNoReference == false)
+    if (test != "subtrees" && test != "histories" && needsNoReference == false)
         ref = readReference(argv[3]);
-    if (test != "subtrees" && needsNoReference == false && ref.empty() == true)
+    if (test != "subtrees" && test != "histories" && needsNoReference == false && ref.empty() == true)
         {
         std::cout << "Could not read reference values from \"" << argv[3] << "\"" << std::endl;
         return 1;
@@ -1907,6 +2349,8 @@ int main(int argc, char* argv[]) {
         passed = report("topology move", testTopology(model, rng));
     else if (test == "generalmodel")
         passed = report("likelihood with the eigen system and with the Pade method", testGeneralModel(model, rng));
+    else if (test == "histories")
+        passed = report("histories of every word, event by event" + suffix, testHistories(model));
     else
         std::cout << "Unknown test \"" << test << "\"" << std::endl;
 

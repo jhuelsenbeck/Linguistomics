@@ -27,6 +27,7 @@ class Model {
         void                                    sampleHistories(long generation, std::string& baseOutputFileName);
         const std::vector<LikelihoodCalculator*>&   getCalculators(void) const { return calculators; }
         size_t                                  getNumCalculators(void) const { return calculators.size(); }
+        const std::vector<TKF91StochasticMapping*>& getMappers(void) const { return mappers; }
         size_t                                  getNumStates(void) { return numStates; }
         const std::vector<Parameter*>&          getParameters(void) { return parameters; }
         RateMatrix*                             getRateMatrix(void) { return rateMatrix; }

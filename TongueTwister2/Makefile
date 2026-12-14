@@ -290,6 +290,9 @@ test: $(TEST_TARGET)
 	./$(TEST_TARGET) tiprobs      Tests/tiprobs_reference.txt
 	./$(TEST_TARGET) generalmodel Tests/toy4.json
 	./$(TEST_TARGET) paths
+	./$(TEST_TARGET) families
+	./$(TEST_TARGET) histories   Tests/toy4.json
+	./$(TEST_TARGET) histories   Tests/toy4.json Tests/toy4_gamma_reference.txt
 	@echo "All tests passed"
 
 # the test program is every object file of the program except main.o

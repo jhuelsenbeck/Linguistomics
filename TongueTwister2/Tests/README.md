@@ -5,7 +5,7 @@ from the `TongueTwister2` folder with
 
     make test
 
-This builds `Tests/tt2tests` and runs fourteen tests. Each prints `PASS` or
+This builds `Tests/tt2tests` and runs seventeen tests. Each prints `PASS` or
 `FAIL`, and `make` stops at the first failure. Once the program is built,
 the tests take about three minutes; the test of the topology move and the
 test of the gamma shape parameter take most of that.
@@ -77,6 +77,9 @@ no reference values.
 | `tiprobs` | The transition probabilities from the eigen system of the rate matrix: against the values computed with 80 digits; the decomposition from LAPACK against the Jacobi method, for 84 states; against the Pade method, the closed form for equal exchangeabilities, P(s) P(t) = P(s + t), detailed balance and the row sums, for 84 states; that the eigen system is not used when the frequencies are very unequal or when it is switched off, and that it is restored with the rate matrix |
 | `generalmodel` | With the gtr model on the four-taxon case, the likelihood of every word is the same (to 1e-9) with the transition probabilities from the eigen system and by the Pade method, for ten draws of the frequencies and exchangeabilities |
 | `paths` | The substitutions the stochastic mapper puts on a branch when the states at both ends are known. For a rate matrix with five states, one of them rare, and seven cases (short and long branches, a rate other than one, an end state of probability 2e-7), the mean time in each state, the mean number of substitutions of each kind and the fraction of histories with no substitution agree with their exact values; every history starts and ends in the given states |
+
+| `families` | The insertions and deletions the stochastic mapper puts on a branch. A family is a link at the upper end of a branch and the links inserted to its right. Families drawn by the mapper, given whether the first link is at the lower end and how many other links are, agree with a plain simulation of the birth-death process sorted by those two numbers: the numbers of links inserted and deleted, the sums of the insertion times and of the lifetimes, the deletion time of the first link, and the insertion times of the leftmost and rightmost link at the lower end. Three pairs of rates and a branch length, for a link that can be deleted and for the one that cannot; 243 comparisons |
+| `histories` | 3,000 histories of each word of the four-taxon case, read from their JSON records. On every branch the events, applied in the order of time to the links at the upper end, give the links at the lower end with their states; the times are in order and on the branch; the links at a tip are the residues of the taxon in the alignment. Run without and with gamma-distributed rates |
 
 The `alignment` test reports the total variation distance between the
 observed frequencies and the exact distribution. A correct sampler gives
@@ -160,6 +163,75 @@ substitution sampling failed to converge".
 It now draws the history directly, by uniformization
 (`TKF91StochasticMapping::sampleEndpointConditionedPath`; the method is
 described there). Nothing is rejected. This is used for all the models.
+
+A run with mapping on draws different random numbers than before, so its
+output for a given seed is not what the earlier program wrote. With
+`--map-freq 0` it is.
+
+## Insertions and deletions in the stochastic mapper
+
+The mapper draws a history in three steps: the events of the chain (which
+links there are, and at which nodes each is present), the states of the
+links at the nodes, and the events on the branches with their times. The
+first two steps were draws from the model. The third was not:
+
+- a link that is new at a node was inserted at the very start of the
+  branch above the node;
+- a link that is deleted on a branch got a deletion time from an
+  exponential distribution cut off at the end of the branch, and if a
+  link of its family took its place, that link was inserted at a uniform
+  time after the deletion;
+- a link that is inserted and deleted on the same branch was never drawn.
+
+The third step is now a draw from the model as well. On a branch, every
+link at the upper end founds a family: the link and the links inserted,
+directly or through other inserted links, to its right. The events of the
+chain say whether the first link of a family is at the lower end of the
+branch and how many other links of the family are. Given those two
+numbers, the insertion and deletion times of the family are drawn from
+the linear birth-death process of TKF91
+(`TKF91StochasticMapping::sampleFamily`; the distributions are derived in
+the comments there). The links that leave nothing at the lower end are
+included. Nothing is rejected.
+
+To check the mapper as a whole, words were simulated from the model by a
+separate program (a plain simulation of the process on the tree, which
+keeps the true history of each word), and the mapper drew 20 histories of
+each word. The means over the words must agree. For 20,000 words on the
+four-taxon tree, each with two to four of the taxa, per word:
+
+| | True histories | Mapper before | Mapper now |
+|---|---|---|---|
+| Insertions | 15.42 | 10.39 | 15.40 |
+| Deletions | 15.50 | 10.49 | 15.50 |
+| Substitutions | 12.84 | 14.90 | 12.83 |
+| Links inserted and deleted on one branch | 5.03 | 0 | 5.01 |
+| Sum of the insertion times | 5.63 | 0.86 | 5.62 |
+| Sum of the deletion times | 5.69 | 2.99 | 5.67 |
+
+With 100,000 words the largest of 39 differences between the mapper and
+the true histories was 1.9 standard errors, and with four gamma rate
+categories (60,000 words) 1.5. This comparison is not one of the tests:
+it needs the simulated words, which are not in the repository.
+
+The mapping files changed with this. A record now has `"version": 4`:
+
+- Every link (one residue from its insertion to its deletion) has a
+  number. An event has the number of its link (`"link"`), an insertion
+  also the link directly to its left at that time (`"after"`, -1 if it is
+  the first), and a lineage the number of its link at each node
+  (`"nodeLink"`, -1 where it is absent). A record has `"numLinks"` and
+  `"numHiddenLinks"`.
+- A link that is inserted and deleted on the same branch is at no node.
+  Its events have `"lineage": -1`.
+- A lineage (a column of the alignment, or a set of residues that reaches
+  no tip) is one link at a node. If its link is deleted on a branch and a
+  link of its family is at the lower end in its place, the lineage is two
+  links on that branch, and the second can be inserted before the first
+  is deleted. Their events have the same lineage and different links.
+- The sequence at a node is its lineages in the order of the record. On a
+  branch, the events applied in the order of time to the sequence at the
+  upper end give the sequence at the lower end.
 
 A run with mapping on draws different random numbers than before, so its
 output for a given seed is not what the earlier program wrote. With
