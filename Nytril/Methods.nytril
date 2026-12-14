@@ -10,12 +10,12 @@ readonly AllAlignmentsFigure Figures.AllAlignments = new;
 
 class AllAlignmentsFigure: Content {
   Constructor {
-    super.Constructor("All Alignments");
+    super.Constructor(`All Alignments`);
   }
 
   override GetCaption(ContentStyle style) = Span {
     AlignmentsFigure.CutoffPercent;
-    " credible set of alignments for each category. ";
+    ` credible set of alignments for each category. `;
   };
 
   override GetBody(ContentStyle style) = MainResults.Alignment.ShowAll;
@@ -31,13 +31,13 @@ class AlignmentExamplesFigure: Content {
     Examples = examples;
   }
 
-  override GetCaption(ContentStyle style) = "Credible sets for cognate alignments";
+  override GetCaption(ContentStyle style) = `Credible sets for cognate alignments`;
 
   override GetBody(ContentStyle style) = MainResults.Alignment.ShowSet(Examples, true);
 }
 
 readonly AlignmentExamplesFigure Figures.AlignmentExamples = new(
-  "Alignment Examples",
+  `Alignment Examples`,
   [new("Moon", null, 5, 5), new("One", null, 8, 8), new("Tooth", null, 3, 5)]
 );
 
@@ -47,12 +47,12 @@ readonly SingleAlignmentFigure Figures.AlignmentExample1 = new(16, 4, "Flower");
 
 class SingleAlignmentFigure: AlignmentExamplesFigure {
   Constructor(count, row, name) {
-    super.Constructor("Highest probability alignments for '{0}'"(name), [new(name, null, count, row)]);
+    super.Constructor(`Highest probability alignments for '{0}'`(name), [new(name, null, count, row)]);
   }
 
   override GetCaption(ContentStyle style) = Span {
-    "Segments are colored according to natural class. Dashes denote gaps where there is no homologous segment for the alignment position. ";
-    "The alignments are ordered from the highest posterior probability (top-left alignment) to the lowest posterior probability (bottom-right alignment) in row order. ";
+    `Segments are colored according to natural class. Dashes denote gaps where there is no homologous segment for the alignment position. `;
+    `The alignments are ordered from the highest posterior probability (top-left alignment) to the lowest posterior probability (bottom-right alignment) in row order. `;
   };
 
   override GetBody(ContentStyle style) = MainResults.Alignment.ShowSet(Examples, false);
@@ -92,7 +92,7 @@ class ModelComparer {
 
   ShowAlignmentNumber = Span {
     TextGroup: true;
-    TotalCount; " alignments under the "; GetLayoutSpan;
+    TotalCount; ` alignments under the `; GetLayoutSpan;
   };
 }
 
@@ -108,7 +108,7 @@ class AlignmentCompareFigure: Content {
 
 
   Constructor(maxcount, row, concept) {
-    super.Constructor("Alignment comparison");
+    super.Constructor(`Alignment comparison`);
     MaxCount     = maxcount;
     Concept      = concept;
     Example      = new(Concept, null, MaxCount, row);
@@ -118,7 +118,7 @@ class AlignmentCompareFigure: Content {
   }
 
   override GetCaption(ContentStyle style) = Paragraph {
-    "Alignments of highest posterior probability of the cognate for the concept ";
+    `Alignments of highest posterior probability of the cognate for the concept `;
     Span {
       TextCase: TextCases.AllLower;
       style.SQuoteEnd{Concept};
@@ -126,13 +126,13 @@ class AlignmentCompareFigure: Content {
 
     foreach (var m in Models) {
       Span {
-        "The "; Enumerators.Cardinal(MaxCount); " alignments under the "; m.ModelName; " account for ";
+        "The "; Enumerators.Cardinal(MaxCount); ` alignments under the `; m.ModelName; " account for ";
         Span {
           TextDigits: 3;
           TextSignificant: true;
           m.Posterior;
         };
-        " posterior probability. ";
+        ` posterior probability. `;
       };
     }
   };
@@ -199,11 +199,11 @@ readonly ExampleTreeFigure Figures.ExampleTree = new;
 
 class ExampleTreeFigure: Content {
   Constructor {
-    super.Constructor("Example Tree");
+    super.Constructor(`Example Tree`);
   }
 
   override GetCaption(ContentStyle style) = Span {
-    "An example tree showing the relationships of {0} languages."(SampledLanguages(MainResults.Data.LanguageSet.Length));
+    `An example tree showing the relationships of {0} languages.`(SampledLanguages(MainResults.Data.LanguageSet.Length));
   };
 
   override GetBody(ContentStyle style) = PaperStyle.ShowTree(style, MainResults.Data.NumberedTree, 5", null, null, false);
@@ -321,13 +321,13 @@ class AlignmentFigure: Content {
   }
 
   override GetCaption(ContentStyle style) = Span {
-    "Alignments (";
+    `Alignments (`;
     SegmentalAlignment;
-    ") are formed from the observed segments (";
+    `) are formed from the observed segments (`;
     SegmentalInfo;
-    ") and a homology map (";
+    `) and a homology map (`;
     HomologyMap;
-    "). ";
+    `). `;
   };
 
   TName(ContentStyle style, Taxon taxon) = Span {
@@ -481,7 +481,7 @@ readonly ResultsSection PaperSections.Results = new;
 
 class ResultsSection: Content {
   Constructor {
-    super.Constructor("Results");
+    super.Constructor(`Results`);
     AddContent(PaperSections.PhylogenyResults);
     AddContent(PaperSections.ModelComparison);
     AddContent(PaperSections.WordTransformation);
@@ -497,65 +497,65 @@ readonly ModelTreesFigure Figures.ModelTreesUsed                = new(TreeExampl
 
 class PhylogenyResultsSection: Content {
   Constructor {
-    super.Constructor("Phylogeny");
+    super.Constructor(`Phylogeny`);
   }
 
   override GetBody(ContentStyle style) = Block {
     style.AddFigure(Figures.ModelTreesUsed, Top | Bottom| Full, 60%);
 
     style.Par {
-      "All model parameters are treated as random variables endowed with prior distributions. ";
-      "The tree topology describing the relationships of the languages is likewise modeled as a random variable under a uniform prior over all possible topologies. ";
-      "As outlined in "; style.SectionReference(PaperSections.ModelInference); ", the posterior probability distributions of the model parameters are numerically approximate with MCMC. ";
-      "Across runs, a small set of topologies consistently achieved the highest posterior support. ";
-      "However, the MCMC sampler exhibited limited mixing over tree space: once a high-probability topology was located, the chain tended to remain trapped in its vicinity. ";
+      `All model parameters are treated as random variables endowed with prior distributions. `;
+      `The tree topology describing the relationships of the languages is likewise modeled as a random variable under a uniform prior over all possible topologies. `;
+      `As outlined in `; style.SectionReference(PaperSections.ModelInference); `, the posterior probability distributions of the model parameters are numerically approximate with MCMC. `;
+      `Across runs, a small set of topologies consistently achieved the highest posterior support. `;
+      `However, the MCMC sampler exhibited limited mixing over tree space: once a high-probability topology was located, the chain tended to remain trapped in its vicinity. `;
     };
 
     style.Par {
-      "In our implementation, parameters are updated in blocks, with each MCMC step randomly selecting a single component and proposing a modification to it. ";
-      "Within a given cycle, either the tree topology or the segmental alignment is updated, but not both simultaneously. ";
-      "This update scheme induces dependence between topology and alignment. ";
-      "As improved topologies were accepted, the sampled alignments increasingly adapted to the current tree stored in memory. ";
-      "Once the alignment became well-tuned to a particular topology, proposals involving alternative trees were rarely accepted, even when they would have been plausible under a different alignment configuration. ";
+      `In our implementation, parameters are updated in blocks, with each MCMC step randomly selecting a single component and proposing a modification to it. `;
+      `Within a given cycle, either the tree topology or the segmental alignment is updated, but not both simultaneously. `;
+      `This update scheme induces dependence between topology and alignment. `;
+      `As improved topologies were accepted, the sampled alignments increasingly adapted to the current tree stored in memory. `;
+      `Once the alignment became well-tuned to a particular topology, proposals involving alternative trees were rarely accepted, even when they would have been plausible under a different alignment configuration. `;
     };
 
     style.Par {
       var run = MainResults.MainRun;
       TextDigits: 3;
-      "This difficulty does not appear to have arisen in earlier applications of TKF91";
-      Citep {Lunter2005a}; ", which analyzed an alignment of amino acid sequences. ";
-      "Our analysis of cognate data yielded insertion and deletion rates that were large relative to substitution rates: ";
+      `This difficulty does not appear to have arisen in earlier applications of TKF91`;
+      Citep {Lunter2005a}; `, which analyzed an alignment of amino acid sequences. `;
+      `Our analysis of cognate data yielded insertion and deletion rates that were large relative to substitution rates: `;
          EqSpan{InsertionRate; Tex.Equals; run.InsertionRate};
-      " ("; run.InsertionRateLow; CommaSpace; run.InsertionRateHigh; ") and ";
+      ` (`; run.InsertionRateLow; CommaSpace; run.InsertionRateHigh; `) and `;
       EqSpan{DeletionRate; Tex.Equals; run.DeletionRate};
-      " ("; run.DeletionRateLow; CommaSpace; run.DeletionRateHigh; "), respectively. ";
-      "(Each credible interval contains the true parameter value with probability ";
+      ` (`; run.DeletionRateLow; CommaSpace; run.DeletionRateHigh; `), respectively. `;
+      `(Each credible interval contains the true parameter value with probability `;
       AlignmentsFigure.CutoffProbability;
-      ".) ";
-      "In approximate terms, this implies one insertion or deletion event for every two substitution events. ";
-      "Like substitution events, insertion and deletion events contribute phylogenetic signal. ";
-      "In contrast to the earlier analysis of amino acid sequence data, the insertion and deletion events exerted substantial influence on tree support and their contribution varied with the sampled homology assignments. ";
+      `.) `;
+      `In approximate terms, this implies one insertion or deletion event for every two substitution events. `;
+      `Like substitution events, insertion and deletion events contribute phylogenetic signal. `;
+      `In contrast to the earlier analysis of amino acid sequence data, the insertion and deletion events exerted substantial influence on tree support and their contribution varied with the sampled homology assignments. `;
     };
 
     style.AddFigure(Figures.QRatesDiagonal, Top | Bottom | Full);
 
     style.Par {
-      "Subsequent analyses therefore condition on the three fixed topologies in "
+      `Subsequent analyses therefore condition on the three fixed topologies in `
        style.FigureReference(Figures.ModelTreesUsed); DotSpace;
-      "Although the diversification of Romance remains debated, many recent accounts posit Sardinian as the earliest branching lineage, followed by Romanian";
+      `Although the diversification of Romance remains debated, many recent accounts posit Sardinian as the earliest branching lineage, followed by Romanian`;
        Citep {Hall1950; Hall1976; Dardel1985; Swiggers2001; Vallejo2012; Buchi2015; Dworkin2016a}; DotSpace;
-      "Since Sardinian is not in our sample, Romanian occupies the earliest branching position in each topology in ";
+      `Since Sardinian is not in our sample, Romanian occupies the earliest branching position in each topology in `;
        style.FigureReference(Figures.ModelTreesUsed); DotSpace;
-       "The internal structure of the subtrees varies across the three configurations, but Spanish and Portuguese consistently form a clade, as do Catalan, French, and Walloon. ";
+       `The internal structure of the subtrees varies across the three configurations, but Spanish and Portuguese consistently form a clade, as do Catalan, French, and Walloon. `;
     };
 
     style.Par {
-      "The relationship between Classical Latin, Vulgar Latin, ";
-      "Proto-Romance, and the Romance languages remains the subject of ongoing debate"; Citep {Posner1996; Harris2003; Chang2015; Heggarty2023; Goldstein2024}; DotSpace;
-      "A central issue is whether Latin (Classical or Vulgar) is a sampled ancestor of the Romance languages or their sister lineage. ";
-      "For reasons of model tractability, we adopt the latter assumption and treat Latin as an outgroup. ";
-      "Tree models that incorporate sampled ancestors are considerably more complex than the framework employed here. ";
-      "This modeling choice does not exclude an ancestral interpretation, however: if the estimated branch length leading to Latin approaches zero, Latin is effectively positioned at the root of the Romance clade. ";
+      `The relationship between Classical Latin, Vulgar Latin, `;
+      `Proto-Romance, and the Romance languages remains the subject of ongoing debate`; Citep {Posner1996; Harris2003; Chang2015; Heggarty2023; Goldstein2024}; DotSpace;
+      `A central issue is whether Latin (Classical or Vulgar) is a sampled ancestor of the Romance languages or their sister lineage. `;
+      `For reasons of model tractability, we adopt the latter assumption and treat Latin as an outgroup. `;
+      `Tree models that incorporate sampled ancestors are considerably more complex than the framework employed here. `;
+      `This modeling choice does not exclude an ancestral interpretation, however: if the estimated branch length leading to Latin approaches zero, Latin is effectively positioned at the root of the Romance clade. `;
     };
   };
 }
@@ -580,7 +580,7 @@ class IntRatio {
     };
     "% (";
     Numerator;
-    " out of ";
+    ` out of `;
     Denominator;
     ")";
   };
@@ -618,7 +618,7 @@ readonly SegmentModelsFigure PaperSections.SegmentModels = new;
 
 class SegmentModelsFigure: Content {
   Constructor {
-    super.Constructor("Models of segmental change");
+    super.Constructor(`Models of segmental change`);
   }
 
   override GetBody(ContentStyle style) = Block {
@@ -628,19 +628,19 @@ class SegmentModelsFigure: Content {
     var rp       = rule.Filters.Length;
 
     style.Par {
-      "We evaluate three models of segmental change. ";
-      PoissonModel; " is isomorphic to the Jukes-Cantor model of DNA sequence evolution";
+      `We evaluate three models of segmental change. `;
+      PoissonModel; ` is isomorphic to the Jukes-Cantor model of DNA sequence evolution`;
       Citep {Jukes1969};
-      ", which specifies equal transition rates among all pairs of states, with substitutions occurring according to a Poisson process (hereafter the "; style.SQuote{PoissonModel.Name}; " model). ";
-      UnequalModel; ", corresponds to the Felsenstein model";
+      `, which specifies equal transition rates among all pairs of states, with substitutions occurring according to a Poisson process (hereafter the `; style.SQuote{PoissonModel.Name}; ` model). `;
+      UnequalModel; `, corresponds to the Felsenstein model`;
       Citep {Felsenstein1981};
-      ", in which the substitution rate from one segment to another is proportional to the equilibrium frequency of the destination segment. ";
-      "Finally, "; NaturalClassModel; ", the "; NaturalModelName; ", partitions segments into articulatorily defined natural classes and permits distinct rates of change within and between these classes. ";
-      "Model complexity differs substantially across these specifications. ";
-      PoissonModel; " contains no free parameters. ";
-      UnequalModel; " includes "; segments; " free parameters corresponding to the equilibrium frequencies (one fewer than the number of segments). ";
-      "The "; NaturalModelName; ", "; NaturalClassModel; ", has "; rp*(rp-1)/2 + rp; " additional rate parameters governing transitions among natural classes, which yields a total of ";
-      EqSpan {segments; Tex.Plus; (rp*(rp-1)/2 + rp); Tex.Equals; segments + rp*(rp-1)/2 + rp}; " free parameters.";
+      `, in which the substitution rate from one segment to another is proportional to the equilibrium frequency of the destination segment. `;
+      `Finally, `; NaturalClassModel; `, the `; NaturalModelName; `, partitions segments into articulatorily defined natural classes and permits distinct rates of change within and between these classes. `;
+      `Model complexity differs substantially across these specifications. `;
+      PoissonModel; ` contains no free parameters. `;
+      UnequalModel; ` includes `; segments; ` free parameters corresponding to the equilibrium frequencies (one fewer than the number of segments). `;
+      `The `; NaturalModelName; `, `; NaturalClassModel; `, has `; rp*(rp-1)/2 + rp; ` additional rate parameters governing transitions among natural classes, which yields a total of `;
+      EqSpan {segments; Tex.Plus; (rp*(rp-1)/2 + rp); Tex.Equals; segments + rp*(rp-1)/2 + rp}; ` free parameters.`;
     };
   };
 }
@@ -651,38 +651,38 @@ readonly ModelComparisonSection PaperSections.ModelComparison = new;
 
 class ModelComparisonSection: Content {
   Constructor {
-    super.Constructor("Model Comparison");
+    super.Constructor(`Model Comparison`);
   }
 
   override GetBody(ContentStyle style) = Block {
     style.Par {
-      "We assessed the relative fit of the three segmental-change models introduced in "; style.SectionReference(PaperSections.MethodsSection); " using Bayes factors. ";
-      "The Bayes factor is the ratio of the marginal likelihoods of the models: ";
+      `We assessed the relative fit of the three segmental-change models introduced in `; style.SectionReference(PaperSections.MethodsSection); ` using Bayes factors. `;
+      `The Bayes factor is the ratio of the marginal likelihoods of the models: `;
     };
 
     style.AlignEquation(Equations.BayesFactorEq);
 
     style.Par {
-      "Ratios greater than one indicate evidence in favor of model "; ModelI; DotSpace;
-      "Since the candidate models are nested, we computed the Bayes factor via the Savage-Dickey density ratio";
-        Citep {Dickey1971}; ", ";
-        "which evaluates the ratio of posterior to prior densities at the parameter restriction that reduces the richer model to the simpler one. ";
-      "The "; NaturalModelName; " explains the data substantially better than the two simpler alternatives. ";
-      "The log Bayes factors are ";
+      `Ratios greater than one indicate evidence in favor of model `; ModelI; DotSpace;
+      `Since the candidate models are nested, we computed the Bayes factor via the Savage-Dickey density ratio`;
+        Citep {Dickey1971}; `, `;
+        `which evaluates the ratio of posterior to prior densities at the parameter restriction that reduces the richer model to the simpler one. `;
+      `The `; NaturalModelName; ` explains the data substantially better than the two simpler alternatives. `;
+      `The log Bayes factors are `;
       // TODO: Maybe update the log bayes factor numbers dynamically, though this will be more tricky.
       EqSpan{Tex.ln; BayesFactor12; Tex.Equals; -1074.2};
-      " and ";
+      ` and `;
       EqSpan{Tex.ln; BayesFactor23; Tex.Equals; -117.3};
-      ", comparing ";
+      `, comparing `;
       PoissonModel;
-      " to ";
+      ` to `;
       UnequalModel;
-      " and ";
+      ` and `;
       UnequalModel;
-      " to ";
+      ` to `;
       NaturalClassModel;
-      ", respectively. ";
-      "This difference constitutes overwhelming support for the more parameter-rich "; NaturalModelName;
+      `, respectively. `;
+      `This difference constitutes overwhelming support for the more parameter-rich `; NaturalModelName;
       Citep {Jeffreys1939}; DotSpace;
     };
  };
@@ -698,7 +698,7 @@ readonly EquilibriumFrequencyChart Figures.EquilibriumCharts        = new(MainRe
 
 class WordTransformationSection: Content {
   Constructor {
-    super.Constructor("Segmental Change");
+    super.Constructor(`Segmental Change`);
   }
 
   SelfArrow(text) = Span {text; Tex.rightarrow; text};
@@ -729,67 +729,67 @@ class WordTransformationSection: Content {
     }
 
     style.Par {
-      style.FigureReference(Figures.QRatesDiagonal); " presents the absolute values of the diagonal entries of the substitution rate matrix estimated under the ";
+      style.FigureReference(Figures.QRatesDiagonal); ` presents the absolute values of the diagonal entries of the substitution rate matrix estimated under the `;
           NaturalModelName; DotSpace;
-      "These diagonal elements provide a measure of segmental volatility, as each diagonal element equals the sum of transition rates from a given segment to all alternative segments. ";
-      "When the process is in segment "; sym.i; ", the value "; -qii; " represents the instantaneous rate at which it changes state. ";
-      "Higher values therefore correspond to shorter expected residence times and greater diachronic instability. ";
-      "Several segmental classes in "; style.FigureReference(Figures.QRatesDiagonal); " appear to share identical rates (e.g., diphthongs, long vowels, affricates, and nasal vowels). ";
-      "This visual uniformity is an artifact of scale rather than exact equality. ";
-      "Although the rates in these classes are distinct, they are sufficiently small to be indistinguishable at the resolution of the plot. ";
+      `These diagonal elements provide a measure of segmental volatility, as each diagonal element equals the sum of transition rates from a given segment to all alternative segments. `;
+      `When the process is in segment `; sym.i; `, the value `; -qii; ` represents the instantaneous rate at which it changes state. `;
+      `Higher values therefore correspond to shorter expected residence times and greater diachronic instability. `;
+      `Several segmental classes in `; style.FigureReference(Figures.QRatesDiagonal); ` appear to share identical rates (e.g., diphthongs, long vowels, affricates, and nasal vowels). `;
+      `This visual uniformity is an artifact of scale rather than exact equality. `;
+      `Although the rates in these classes are distinct, they are sufficiently small to be indistinguishable at the resolution of the plot. `;
     };
 
     style.AddFigure(Figures.EquilibriumCharts, Top | Bottom, 80%);
 
     style.Par {
-      "The most salient pattern in "; style.FigureReference(Figures.QRatesDiagonal);
-      " is the clear separation between vowels and consonants. ";
-      "With the exception of affricates, vowels exhibit the highest volatility, and within the vocalic domain diphthongs and long vowels are particularly unstable. ";
-      "By contrast, the most stable segments are consonants, with stops displaying the lowest overall rates of change. ";
-      "Rates also cluster tightly within natural classes: long vowels, affricates, fricatives, short vowels, nasal vowels, nasal consonants, and stops each form coherent groups. ";
-      "Two segments depart from this pattern: the liquid ";
+      `The most salient pattern in `; style.FigureReference(Figures.QRatesDiagonal);
+      ` is the clear separation between vowels and consonants. `;
+      `With the exception of affricates, vowels exhibit the highest volatility, and within the vocalic domain diphthongs and long vowels are particularly unstable. `;
+      `By contrast, the most stable segments are consonants, with stops displaying the lowest overall rates of change. `;
+      `Rates also cluster tightly within natural classes: long vowels, affricates, fricatives, short vowels, nasal vowels, nasal consonants, and stops each form coherent groups. `;
+      `Two segments depart from this pattern: the liquid `;
       VocalSegments.r;
-      ", which clusters with the fricatives, and the mid-front vowel ";
+      `, which clusters with the fricatives, and the mid-front vowel `;
       VocalSegments.ay;
-      ", which patterns with the nasal vowels. ";
-      "These patterns arise from the interaction between class-specific exchangeability parameters and the distribution of equilibrium frequencies. ";
-      "When equilibrium frequencies are relatively homogeneous within a class, the corresponding "; -qii;
-      " values tend to be similar. ";
-      "The clustering observed in ";
+      `, which patterns with the nasal vowels. `;
+      `These patterns arise from the interaction between class-specific exchangeability parameters and the distribution of equilibrium frequencies. `;
+      `When equilibrium frequencies are relatively homogeneous within a class, the corresponding `; -qii;
+      ` values tend to be similar. `;
+      `The clustering observed in `;
       style.FigureReference(Figures.QRatesDiagonal);
-      " thus reflects both the structural constraints of the model and regularities present in the empirical data. ";
+      ` thus reflects both the structural constraints of the model and regularities present in the empirical data. `;
     };
 
     style.Par {
       style.FigureReference(Figures.EquilibriumCharts);
-      " displays the estimated equilibrium frequencies under the ";
+      ` displays the estimated equilibrium frequencies under the `;
       NaturalModelName;
-      " ";
+      ` `;
       NaturalClassModel;
       DotSpace;
-      "These frequencies enter the likelihood in two ways. ";
-      "First, they determine the prior distribution over segmental states at the root of the tree. ";
-      "Second, in models ";
+      `These frequencies enter the likelihood in two ways. `;
+      `First, they determine the prior distribution over segmental states at the root of the tree. `;
+      `Second, in models `;
       UnequalModel;
-      " and ";
+      ` and `;
       NaturalClassModel;
-      ", they scale substitution rates so that transitions into a segment are proportional to its equilibrium frequency. ";
-      "Accordingly, transitions into ";
+      `, they scale substitution rates so that transitions into a segment are proportional to its equilibrium frequency. `;
+      `Accordingly, transitions into `;
       style.TextList {
         TextCase: TextCases.AllLower;
         diagonal.ToSortedArray(true, @PartitionValue.CompareFunction)[0..2]
       };
-      " exhibit the highest estimated rates, which reflects their comparatively large equilibrium weights. ";
-      "More broadly, the inferred equilibrium distribution closely mirrors the empirical segment frequencies observed in the dataset. ";
+      ` exhibit the highest estimated rates, which reflects their comparatively large equilibrium weights. `;
+      `More broadly, the inferred equilibrium distribution closely mirrors the empirical segment frequencies observed in the dataset. `;
     };
 
     style.Par {
       style.FigureReference(Figures.RateChart);
-      " shows the estimated substitution rates among the "; rp; " groups of the "; NaturalModelName; DotSpace;
+      ` shows the estimated substitution rates among the `; rp; ` groups of the `; NaturalModelName; DotSpace;
 
-      "Within-class exchange rates are elevated for short vowels, nasal consonants, and liquids. ";
+      `Within-class exchange rates are elevated for short vowels, nasal consonants, and liquids. `;
 
-      "Relative to an equal-rates Poisson model, the within-class rates are ";
+      `Relative to an equal-rates Poisson model, the within-class rates are `;
 
       style.TextList {
         TextDigits: 2;
@@ -801,15 +801,15 @@ class WordTransformationSection: Content {
         }
       };
 
-      " times larger for ";
+      ` times larger for `;
       style.TextList {
         TextCase: TextCases.AllLower;
         (each partitions).ShowPlural;
       };
-      ", respectively. ";
+      `, respectively. `;
 
-      "Thus within-class exchange falls below the equal-rates expectation for long vowels, diphthongs, approximants, and affricates, ";
-      "while it exceeds expectation for nasal vowels, short vowels, nasal consonants, liquids, fricatives, and stops. ";
+      `Thus within-class exchange falls below the equal-rates expectation for long vowels, diphthongs, approximants, and affricates, `;
+      `while it exceeds expectation for nasal vowels, short vowels, nasal consonants, liquids, fricatives, and stops. `;
 
       //"Equivalently, the ";
       //style.TextList {
@@ -818,23 +818,23 @@ class WordTransformationSection: Content {
       //};
       //" within-class rates fall below the equal-rates expectation. ";
 
-      "Exchange rates between long vowels and short vowels, and between diphthongs and short vowels, exceed the corresponding within-class rates, a tendency discussed in section 5.2 below. ";
+      `Exchange rates between long vowels and short vowels, and between diphthongs and short vowels, exceed the corresponding within-class rates, a tendency discussed in section 5.2 below. `;
 
 
       var same = new IntRatio(cntSame, numClasses);
       var diff = new IntRatio(cntDiff, numClasses*(numClasses-1));
 
       if (same.Ratio > diff.Ratio) {
-        "Overall, ";
+        `Overall, `;
         same;
-        " of within-class transitions exceed the equal-rates expectation, compared to ";
+        ` of within-class transitions exceed the equal-rates expectation, compared to `;
         diff;
-        " of transitions between distinct classes. ";
-        "This asymmetry indicates that, although not universal across classes, substitution rates are more frequently higher within natural classes than between them. ";
-        "This asymmetry reinforces the conclusion that segments are more likely to change within their own natural class than across class boundaries. ";
+        ` of transitions between distinct classes. `;
+        `This asymmetry indicates that, although not universal across classes, substitution rates are more frequently higher within natural classes than between them. `;
+        `This asymmetry reinforces the conclusion that segments are more likely to change within their own natural class than across class boundaries. `;
       }
       else
-        System.Assert(false, "Inconsistency between text and data");
+        System.Assert(false, `Inconsistency between text and data`);
 
       //"Second, short vowels exhibit the highest rates along the diagonal and diphthongs the lowest. ";
       //"Both characteristics are due to frequency, as short vowels are the most frequent class and diphthongs the least. ";
@@ -855,7 +855,7 @@ readonly GapFrequencyChart      Figures.GappinessChart                 = new(Mai
 
 class WordSegmentRelSection: Content {
   Constructor {
-    super.Constructor("Segmental Alignments");
+    super.Constructor(`Segmental Alignments`);
   }
 
   override GetBody(ContentStyle style) = Block {
@@ -864,31 +864,31 @@ class WordSegmentRelSection: Content {
     style.Par {
       var index1 = align1.Examples[0].FindAlignment(MainResults.MainRun);
 
-      "In our framework, segmental homology across languages is treated as a latent random variable. ";
-      "Posterior uncertainty over alignments is summarized by constructing a credible set for each cognate word form. ";
-      "Alignments are ordered by posterior probability and the smallest set whose cumulative posterior mass reaches ";
+      `In our framework, segmental homology across languages is treated as a latent random variable. `;
+      `Posterior uncertainty over alignments is summarized by constructing a credible set for each cognate word form. `;
+      `Alignments are ordered by posterior probability and the smallest set whose cumulative posterior mass reaches `;
       AlignmentsFigure.CutoffProbability;
-      " is retained. ";
+      ` is retained. `;
       style.FigureReference(align1);
-      " illustrates this procedure for the concept ";
+      ` illustrates this procedure for the concept `;
       style.SQuote {
         TextCase: TextCases.AllLower;
         align1.Examples[0].Concept;
       };
       DotSpace;
-      "Three general properties emerge. ";
+      `Three general properties emerge. `;
 
-      "First, posterior mass is typically concentrated on a single dominant alignment. ";
-      "In the example shown, the highest-probability alignment alone accounts for ";
+      `First, posterior mass is typically concentrated on a single dominant alignment. `;
+      `In the example shown, the highest-probability alignment alone accounts for `;
       Span {
         TextDigits: 2;
         index1.Alignments[0].Prob;
       };
-      " of the posterior. ";
-      "Second, insertion and deletion events occur disproportionately in word-final position, consistent with the distribution of gap frequencies shown in ";
+      ` of the posterior. `;
+      `Second, insertion and deletion events occur disproportionately in word-final position, consistent with the distribution of gap frequencies shown in `;
       style.FigureReference(Figures.GappinessChart);
       DotSpace;
-      "Third, segments from the same natural class tend to be assigned to the same column in the alignment. ";
+      `Third, segments from the same natural class tend to be assigned to the same column in the alignment. `;
     };
     style.AddFigure(align1, Top | Full);
 
@@ -897,47 +897,47 @@ class WordSegmentRelSection: Content {
 
     var align2 = Figures.AlignmentExample2;
     style.Par {
-      "The posterior distribution over alignments is sensitive to the substitution model. ";
-      style.FigureReference(align2); " presents the {0} credible set of alignments for the concept "(AlignmentsFigure.CutoffPercent);
+      `The posterior distribution over alignments is sensitive to the substitution model. `;
+      style.FigureReference(align2); ` presents the {0} credible set of alignments for the concept `(AlignmentsFigure.CutoffPercent);
       style.SQuote {
         TextCase: TextCases.AllLower;
         align2.Concept
       };
-      " under the ";
+      ` under the `;
       style.TextList {
         align2.Models;
       };
-      " models. ";
+      ` models. `;
 
-      "Under the ";
+      `Under the `;
       align2.Poisson;
-      " model, the credible set contains ";
+      ` model, the credible set contains `;
       align2.Poisson.ShowAlignmentNumber;
-      ", whereas under the ";
+      `, whereas under the `;
       align2.NaturalClass;
-      " model it contains only ";
+      ` model it contains only `;
       align2.NaturalClass.ShowAlignmentNumber;
       DotSpace;
 
-      "This reduction in alignment uncertainty accords with the substitution-rate structure estimated under the ";
+      `This reduction in alignment uncertainty accords with the substitution-rate structure estimated under the `;
       align2.NaturalClass;
-      " model (";
+      ` model (`;
       style.FigureReference(Figures.RateChart);
-      "). ";
-      "For instance, transitions between ";
+      `). `;
+      `For instance, transitions between `;
       VocalSegments.u;
-      " and ";
+      ` and `;
       VocalSegments.oh;
-      " are assigned relatively high rates, whereas substitutions between consonants and ";
+      ` are assigned relatively high rates, whereas substitutions between consonants and `;
       VocalSegments.oh;
-      " are strongly disfavored. ";
-      "Consequently, the ";
+      ` are strongly disfavored. `;
+      `Consequently, the `;
       align2.Poisson;
-      " model frequently aligns consonants with ";
+      ` model frequently aligns consonants with `;
       VocalSegments.oh;
-      ", while such configurations receive negligible posterior weight under the ";
+      `, while such configurations receive negligible posterior weight under the `;
       align2.NaturalClass;
-      " model. ";
+      ` model. `;
     };
     style.AddFigure(align2, Bottom | Full);
   };
@@ -949,7 +949,7 @@ readonly DiscussionSection PaperSections.DiscussionSection = new;
 
 class DiscussionSection: Content {
   Constructor {
-    super.Constructor("Discussion");
+    super.Constructor(`Discussion`);
     AddContent(PaperSections.OtherApproaches);
     AddContent(PaperSections.InsightsSoundChange);
     AddContent(PaperSections.SegmentalSampling);
@@ -964,82 +964,82 @@ readonly OtherApproachesSection PaperSections.OtherApproaches = new;
 
 class OtherApproachesSection: Content {
   Constructor {
-    super.Constructor("Event-Based Modeling of Sound Change: The TKF91 Approach");
+    super.Constructor(`Event-Based Modeling of Sound Change: The TKF91 Approach`);
   }
 
   override GetBody(ContentStyle style) = Block {
      style.Par {
-      "Theories of sound change exhibit substantial differences in their assumptions about units and mechanisms. ";
-      "One influential tradition treats phonemes as the primary units of change";
+      `Theories of sound change exhibit substantial differences in their assumptions about units and mechanisms. `;
+      `One influential tradition treats phonemes as the primary units of change`;
       Citep{Bloomfield1933};
-      ". Under this view, sound change is abrupt and non-independent. ";
-      "For instance, a transition from ";
+      `. Under this view, sound change is abrupt and non-independent. `;
+      `For instance, a transition from `;
       VocalSegments.ah;
-      " to ";
+      ` to `;
       VocalSegments.oh;
-      " proceeds without intermediate stages and the shift is conceived as a single systemic event affecting all relevant lexical items simultaneously. ";
-      "Other approaches emphasize the role of phonetic factors, particularly acoustic and perceptual pressures, in driving change";
+      ` proceeds without intermediate stages and the shift is conceived as a single systemic event affecting all relevant lexical items simultaneously. `;
+      `Other approaches emphasize the role of phonetic factors, particularly acoustic and perceptual pressures, in driving change`;
       Citep{Ohala2003; Blevins2004a; Ohala2012};
-      ", while still others argue that sound change diffuses gradually through the lexicon in a process known as lexical diffusion";
+      `, while still others argue that sound change diffuses gradually through the lexicon in a process known as lexical diffusion`;
       Citep{Chen1975a; Phillips2015};
       DotSpace;
     };
 
     style.Par {
-      "The TKF91 framework does not align fully with any single tradition, though it shares features with both phoneme-based accounts and lexical diffusion. ";
-      "Since the observations are phonemic strings, insertions, deletions, and substitutions operate over phonemes. ";
-      "Unlike classical historical models, however, changes are not treated as globally synchronized events. ";
-      "A shift from ";
+      `The TKF91 framework does not align fully with any single tradition, though it shares features with both phoneme-based accounts and lexical diffusion. `;
+      `Since the observations are phonemic strings, insertions, deletions, and substitutions operate over phonemes. `;
+      `Unlike classical historical models, however, changes are not treated as globally synchronized events. `;
+      `A shift from `;
       VocalSegments.ah;
-      " to ";
+      ` to `;
       VocalSegments.oh;
-      " is not modeled as a single transformation applied uniformly across the lexicon. ";
-      "Instead, a substitution rate is inferred from the observed homologies, which captures how frequently ";
+      ` is not modeled as a single transformation applied uniformly across the lexicon. `;
+      `Instead, a substitution rate is inferred from the observed homologies, which captures how frequently `;
       VocalSegments.ah;
-      " transitions to ";
+      ` transitions to `;
       VocalSegments.oh;
-      " across cognate sets. ";
-      "In this respect, sound change is modeled as a stochastic process operating independently across lexical items. ";
+      ` across cognate sets. `;
+      `In this respect, sound change is modeled as a stochastic process operating independently across lexical items. `;
     };
 
     style.Par {
-      "Our use of TKF91 parallels the approach of";
+      `Our use of TKF91 parallels the approach of`;
       Citet{BouchardCote2013};
-      ", who likewise treat cognate word forms as the observed data. ";
-      "Their framework employs a string transducer model";
+      `, who likewise treat cognate word forms as the observed data. `;
+      `Their framework employs a string transducer model`;
       Citep{Holmes2001};
-      " to characterize segmental correspondences, which thereby accommodates context-dependent processes. ";
-      "By contrast, the current implementation of TKF91 does not incorporate contextual conditioning. ";
-      "Its advantage lies elsewhere: TKF91 is an explicitly historical, event-based model in which insertion, deletion, and substitution are well-defined stochastic events. ";
-      "The likelihood integrates over all possible sequences of such events that could have generated the observed forms in the ";
+      ` to characterize segmental correspondences, which thereby accommodates context-dependent processes. `;
+      `By contrast, the current implementation of TKF91 does not incorporate contextual conditioning. `;
+      `Its advantage lies elsewhere: TKF91 is an explicitly historical, event-based model in which insertion, deletion, and substitution are well-defined stochastic events. `;
+      `The likelihood integrates over all possible sequences of such events that could have generated the observed forms in the `;
       Enumerators.Cardinal(MainResults.Data.Taxa.Length);
-      " languages. ";
-      "Since these events are parameterized by estimable rates, the model provides a direct quantitative account of segmental evolution. ";
-      "Even though it does not yet capture contextual phonological processes, its event-based structure offers a principled foundation for modeling sound change. ";
+      ` languages. `;
+      `Since these events are parameterized by estimable rates, the model provides a direct quantitative account of segmental evolution. `;
+      `Even though it does not yet capture contextual phonological processes, its event-based structure offers a principled foundation for modeling sound change. `;
     };
 
     style.Par {
-      "A practical limitation of TKF91 is computational complexity. ";
-      "Likelihood evaluation scales exponentially with the number of taxa and word length, with complexity on the order of ";
+      `A practical limitation of TKF91 is computational complexity. `;
+      `Likelihood evaluation scales exponentially with the number of taxa and word length, with complexity on the order of `;
       Equations.LikelihoodComplexity;
-      ", where ";
+      `, where `;
       NumTreeLeaves;
-      " denotes the number of tips and ";
+      ` denotes the number of tips and `;
       GMLength;
-      " the geometric mean word length";
+      ` the geometric mean word length`;
       Citep{Lunter2003};
       DotSpace;
-      "For linguistic datasets, this burden is mitigated by the brevity of word forms, typically ";
+      `For linguistic datasets, this burden is mitigated by the brevity of word forms, typically `;
       Equations.TypicalWordLength;
       DotSpace;
-      "Nevertheless, alternative formulations can reduce computational cost. ";
-      "If insertion events are assumed to occur independently of word length, rather than at rate ";
+      `Nevertheless, alternative formulations can reduce computational cost. `;
+      `If insertion events are assumed to occur independently of word length, rather than at rate `;
       Equations.OverallInsertionRate;
-      " as in TKF91, the likelihood becomes linear in the number of taxa";
+      ` as in TKF91, the likelihood becomes linear in the number of taxa`;
       Citep{BouchardCote2013b};
       DotSpace;
-      "This variant, known as the Poisson Indel Process (PIP), may be preferable for datasets comprising substantially larger language samples. ";
-      "Given that sampled alignments in our analyses exhibit comparable lengths, PIP constitutes a plausible direction for scaling the framework to broader comparative datasets. ";
+      `This variant, known as the Poisson Indel Process (PIP), may be preferable for datasets comprising substantially larger language samples. `;
+      `Given that sampled alignments in our analyses exhibit comparable lengths, PIP constitutes a plausible direction for scaling the framework to broader comparative datasets. `;
     };
   };
 }
@@ -1050,74 +1050,74 @@ readonly SoundChangeSection PaperSections.InsightsSoundChange = new;
 
 class SoundChangeSection: Content {
   Constructor {
-    super.Constructor("Implications for Sound Change and Phonological Typology");
+    super.Constructor(`Implications for Sound Change and Phonological Typology`);
   }
   override GetBody(ContentStyle style) = Block {
     style.Par {
-      "Traditional historical phonology is primarily concerned with identifying individual sound changes and establishing their relative chronology. ";
-      "By contrast, the TKF91 framework permits inference about broader systemic tendencies in the evolution of segmental inventories. ";
-      "We focus on three quantities that illuminate these tendencies: the diagonal elements of the substitution rate matrix, transition rates within and between natural classes, and the equilibrium distribution of segments. ";
-      "These quantities provide a quantitative characterization of sound change within an explicit phylogenetic model. ";
+      `Traditional historical phonology is primarily concerned with identifying individual sound changes and establishing their relative chronology. `;
+      `By contrast, the TKF91 framework permits inference about broader systemic tendencies in the evolution of segmental inventories. `;
+      `We focus on three quantities that illuminate these tendencies: the diagonal elements of the substitution rate matrix, transition rates within and between natural classes, and the equilibrium distribution of segments. `;
+      `These quantities provide a quantitative characterization of sound change within an explicit phylogenetic model. `;
     };
 
     style.Par {
-      "As discussed in ";
+      `As discussed in `;
       style.SectionReference(PaperSections.MethodsSection);
-      ", the diagonal entries of the Q matrix measure the instantaneous rate at which a segment transitions to any other state, and thus provide an index of diachronic stability. ";
-      "The pronounced separation between vowels and consonants in ";
+      `, the diagonal entries of the Q matrix measure the instantaneous rate at which a segment transitions to any other state, and thus provide an index of diachronic stability. `;
+      `The pronounced separation between vowels and consonants in `;
       style.FigureReference(Figures.QRatesDiagonal);
-      " aligns with established findings in Romance historical phonology. ";
-      "Among the major developments distinguishing Latin from the Romance languages is the loss of phonemic vowel length";
+      ` aligns with established findings in Romance historical phonology. `;
+      `Among the major developments distinguishing Latin from the Romance languages is the loss of phonemic vowel length`;
       Citep{Janson1979; Loporcaro2015};
-      " and the early monophthongization of Classical Latin diphthongs";
+      ` and the early monophthongization of Classical Latin diphthongs`;
       Citep{Posner1996.OnPage(106)}; DotSpace;
-      "More broadly, our results accord with evidence that vowel inventories have evolved more rapidly than consonant inventories within Indo-European";
+      `More broadly, our results accord with evidence that vowel inventories have evolved more rapidly than consonant inventories within Indo-European`;
       Citep{Moran2021.OnPage(92..95)}; DotSpace;
     };
 
     style.Par {
-      "The present findings also intersect with work in phonological typology that seeks to identify core or stable segment inventories. ";
-      "The basic consonant inventory proposed by";
+      `The present findings also intersect with work in phonological typology that seeks to identify core or stable segment inventories. `;
+      `The basic consonant inventory proposed by`;
       Citet{Nikolaev2020};
-      ", "; TextIpa{"p t k n l r"}; ", is consistent with our results insofar as stops and nasals emerge as among the most stable classes. ";
-      "An even closer correspondence is found with the set of primal consonants identified by";
+      `, `; TextIpa{`p t k n l r`}; `, is consistent with our results insofar as stops and nasals emerge as among the most stable classes. `;
+      `An even closer correspondence is found with the set of primal consonants identified by`;
       Citet{Bybee2022};
-      ", "; TextIpa{"p t k b d g m n ŋ s l"}; DotSpace;
-      "Two distinctions, however, are crucial. ";
-      "First, primal consonants are defined in terms of their rarity as outputs of sound change, whereas the diagonal of the Q matrix measures the rate of transition away from a segment—that is, its stability as an input to change. ";
-      "Second, typological proposals aim to identify cross-linguistic universals, whereas our estimates characterize tendencies within Romance. ";
-      "The results therefore inform typological debates, but should not be interpreted as cross-linguistic universals. ";
+      `, `; TextIpa{`p t k b d g m n ŋ s l`}; DotSpace;
+      `Two distinctions, however, are crucial. `;
+      `First, primal consonants are defined in terms of their rarity as outputs of sound change, whereas the diagonal of the Q matrix measures the rate of transition away from a segment—that is, its stability as an input to change. `;
+      `Second, typological proposals aim to identify cross-linguistic universals, whereas our estimates characterize tendencies within Romance. `;
+      `The results therefore inform typological debates, but should not be interpreted as cross-linguistic universals. `;
     };
 
     style.Par {
-      "The average rates summarized in ";
+      `The average rates summarized in `;
       style.FigureReference(Figures.RateChart);
-      " provide a complementary perspective on segmental stability by comparing transitions within and between natural classes. ";
-      "Within-class rates exceed cross-class rates for short vowels, nasal consonants, and liquids. ";
-      "Liquids display the highest within-class rates, whereas diphthongs exhibit the lowest. ";
-      "A liquid is thus more likely to change into another liquid than into a segment of a different class, a pattern plausibly associated with processes such as liquid dissimilation, e.g., Latin ";
-      textit{"arbor"};
-      " > Spanish ";
+      ` provide a complementary perspective on segmental stability by comparing transitions within and between natural classes. `;
+      `Within-class rates exceed cross-class rates for short vowels, nasal consonants, and liquids. `;
+      `Liquids display the highest within-class rates, whereas diphthongs exhibit the lowest. `;
+      `A liquid is thus more likely to change into another liquid than into a segment of a different class, a pattern plausibly associated with processes such as liquid dissimilation, e.g., Latin `;
+      textit{`arbor`};
+      ` > Spanish `;
       textit{"árbol"};
       Citep{Abrego2013; Mueller2013}; DotSpace;
-      "Transition rates between diphthongs and short vowels are the highest among all between-class rates, which is consistent with the reciprocal effects of vowel breaking and monophthongization in the history of Latin and Romance. ";
-      "More generally, the largest off-diagonal rates involve vowel classes, which reinforces the broader pattern of vocalic instability identified above. ";
-      "Elevated rates between nasal vowels and nasal consonants further reflects the development of nasalized vowels in French and Portuguese. ";
+      `Transition rates between diphthongs and short vowels are the highest among all between-class rates, which is consistent with the reciprocal effects of vowel breaking and monophthongization in the history of Latin and Romance. `;
+      `More generally, the largest off-diagonal rates involve vowel classes, which reinforces the broader pattern of vocalic instability identified above. `;
+      `Elevated rates between nasal vowels and nasal consonants further reflects the development of nasalized vowels in French and Portuguese. `;
     };
 
     style.Par {
-      "The equilibrium frequencies in ";
+      `The equilibrium frequencies in `;
       style.FigureReference(Figures.EquilibriumCharts);
-      " illuminate the distributional consequences of these historical processes. ";
-      "Short vowels and stops together account for more than half of all segments, which indicates a pronounced skew toward these classes. ";
-      "This distribution reflects the reduction of diphthongs and long vowels and the concomitant expansion of short vowels within Romance. ";
+      ` illuminate the distributional consequences of these historical processes. `;
+      `Short vowels and stops together account for more than half of all segments, which indicates a pronounced skew toward these classes. `;
+      `This distribution reflects the reduction of diphthongs and long vowels and the concomitant expansion of short vowels within Romance. `;
     };
 
     style.Par {
-      "Finally, model comparison provides quantitative support for the role of natural classes in sound change";
+      `Finally, model comparison provides quantitative support for the role of natural classes in sound change`;
       Citep{King1969.OnPage(201)}; DotSpace;
-      "Sound change frequently targets segments that share articulatory or acoustic properties, as exemplified by Grimm’s Law, which systematically affected the Proto-Germanic reflexes of Proto-Indo-European stops. ";
-      "The superior fit of the natural-class model thus reinforces the long-standing view that phonetic grounding constrains the trajectory of phonological change. ";
+      `Sound change frequently targets segments that share articulatory or acoustic properties, as exemplified by Grimm’s Law, which systematically affected the Proto-Germanic reflexes of Proto-Indo-European stops. `;
+      `The superior fit of the natural-class model thus reinforces the long-standing view that phonetic grounding constrains the trajectory of phonological change. `;
     };
   };
 }
@@ -1130,23 +1130,23 @@ readonly SegmentOccuranceFigure     Figures.SegmentOccuranceRates   = new(MainRe
 
 class SegmentalSamplingSection: Content {
   Constructor {
-    super.Constructor("Segmental Sampling");
+    super.Constructor(`Segmental Sampling`);
   }
 
   override GetBody(ContentStyle style) = Block {
     style.Par {
-      "Under our framework, a new issue emerges: segmental sampling"; Citep {References.Dockum2019}; DotSpace;
-      "Specific sound changes can be pivotal for recovering tree topology, yet a dataset assembled on the basis of a Swadesh list does not ensure that such diagnostic patterns are adequately represented. ";
-      "For instance, Romanian merges Proto-Romance "; TextIpaStar{"ɔ"}; " and "; TextIpaStar{"o"}; " to "; TextIpa{"o"}; " and "; TextIpaStar{"ʊ"}; " and "; TextIpaStar{"u"}; " to "; TextIpa{"u"}; DotSpace;
-      "By contrast, Italo-Western Proto-Romance (the common ancestor of the remaining languages in our sample) merges "; TextIpaStar{"ʊ"}; " and "; TextIpaStar{"o"}; " to "; TextIpa{"o"}; DotSpace;
-      "Consequently, Latin "; textit{"buccam"}; Space; style.SQuote{"mouth"}; " and Romanian "; textit{"bucă"}; " preserve "; VocalSegments.u; " against the "; VocalSegments.oh; " reflex found, for instance, in Italian "; textit{"bocca"}; DotSpace;
-      "This change constitutes key evidence for the placement of Romanian within the Romance tree"; Citep {Janson1979.OnPage(25); Herman2000.OnPage(32..34)}; DotSpace;
-      "If such correspondences are underrepresented in the sample, the topology may be estimated incorrectly. ";
-      "A related issue concerns the representativeness of the segment-frequency distributions in ";
+      `Under our framework, a new issue emerges: segmental sampling`; Citep {References.Dockum2019}; DotSpace;
+      `Specific sound changes can be pivotal for recovering tree topology, yet a dataset assembled on the basis of a Swadesh list does not ensure that such diagnostic patterns are adequately represented. `;
+      `For instance, Romanian merges Proto-Romance `; TextIpaStar{"ɔ"}; ` and `; TextIpaStar{"o"}; ` to `; TextIpa{"o"}; ` and `; TextIpaStar{"ʊ"}; ` and `; TextIpaStar{"u"}; ` to `; TextIpa{"u"}; DotSpace;
+      `By contrast, Italo-Western Proto-Romance (the common ancestor of the remaining languages in our sample) merges `; TextIpaStar{"ʊ"}; ` and `; TextIpaStar{"o"}; ` to `; TextIpa{"o"}; DotSpace;
+      `Consequently, Latin `; textit{"buccam"}; Space; style.SQuote{"mouth"}; ` and Romanian `; textit{"bucă"}; ` preserve `; VocalSegments.u; ` against the `; VocalSegments.oh; ` reflex found, for instance, in Italian `; textit{"bocca"}; DotSpace;
+      `This change constitutes key evidence for the placement of Romanian within the Romance tree`; Citep {Janson1979.OnPage(25); Herman2000.OnPage(32..34)}; DotSpace;
+      `If such correspondences are underrepresented in the sample, the topology may be estimated incorrectly. `;
+      `A related issue concerns the representativeness of the segment-frequency distributions in `;
       style.FigureReference(Figures.SegmentOccuranceRates);
       DotSpace;
-      "These distributions are derived from word forms sampled under specific selection criteria and may not faithfully approximate the segment frequencies of each language. ";
-      "Systematic discrepancies of this kind can bias estimates of substitution rates and, in turn, influence inferences about sound-change dynamics and phylogenetic structure. ";
+      `These distributions are derived from word forms sampled under specific selection criteria and may not faithfully approximate the segment frequencies of each language. `;
+      `Systematic discrepancies of this kind can bias estimates of substitution rates and, in turn, influence inferences about sound-change dynamics and phylogenetic structure. `;
     };
   };
 }
@@ -1158,7 +1158,7 @@ readonly LimitationsSection PaperSections.Limitations = new;
 
 class LimitationsSection: Content {
   Constructor {
-    super.Constructor("Limitations of the Model");
+    super.Constructor(`Limitations of the Model`);
   }
 
   Substitution(left, right) = Span {
@@ -1171,24 +1171,24 @@ class LimitationsSection: Content {
     style.AddFigure(Figures.SegmentOccuranceRates, Top | Bottom | Full);
 
     style.Par {
-      "The results reported here are derived from a model in which segmental change is represented as a sequence of independent insertion, deletion, and substitution events operating on individual segments. ";
-      "As a consequence, certain types of sound change are not naturally accommodated within this framework. ";
-      "Metathesis, for example—where two segments exchange positions—is not modeled as a single transition. ";
-      "Friulian ";
+      `The results reported here are derived from a model in which segmental change is represented as a sequence of independent insertion, deletion, and substitution events operating on individual segments. `;
+      `As a consequence, certain types of sound change are not naturally accommodated within this framework. `;
+      `Metathesis, for example—where two segments exchange positions—is not modeled as a single transition. `;
+      `Friulian `;
       TextIpa{"tarɔnt"};
-      " ultimately derives from Latin ";
+      ` ultimately derives from Latin `;
       TextIpa{"rotundum"};
       Space;
       style.SQuote{"round"};
-      ", with the initial Latin sequence ";
+      `, with the initial Latin sequence `;
       TextIpa{"rVt"};
-      " corresponding to ";
+      ` corresponding to `;
       TextIpa{"tVr"};
-      " in Friulian. ";
-      "Under TKF91, such a change is represented as two independent substitutions ("; Substitution("r", "t"); " and "; Substitution("t", "r"); "), rather than as a single reordering event. ";
-      "A second limitation concerns contextual conditioning: transition rates are estimated independently of phonological environment, even though segmental change is often sensitive to adjacent sounds. ";
-      "Finally, the current implementation does not incorporate suprasegmental structure. ";
-      "Features such as stress, which are known to be central to Romance phonological developments, are therefore excluded from the model. ";
+      ` in Friulian. `;
+      `Under TKF91, such a change is represented as two independent substitutions (`; Substitution("r", "t"); ` and `; Substitution("t", "r"); `), rather than as a single reordering event. `;
+      `A second limitation concerns contextual conditioning: transition rates are estimated independently of phonological environment, even though segmental change is often sensitive to adjacent sounds. `;
+      `Finally, the current implementation does not incorporate suprasegmental structure. `;
+      `Features such as stress, which are known to be central to Romance phonological developments, are therefore excluded from the model. `;
     };
   };
 }
@@ -1199,22 +1199,22 @@ readonly AdvantagesSection PaperSections.Advantages = new;
 
 class AdvantagesSection: Content {
   Constructor {
-    super.Constructor("Advantages of the Event-Based Approach");
+    super.Constructor(`Advantages of the Event-Based Approach`);
   }
 
   override GetBody(ContentStyle style) = Block {
     style.Par {
-      "Despite these limitations, the event-based formulation offers distinct advantages. ";
-      "Since segmental change is modeled explicitly as a stochastic process, it becomes possible to investigate questions that are difficult to address within traditional frameworks. ";
-      "For example, one may ask whether the frequency of a phoneme influences its diachronic stability, how rates of change depend on the size and composition of a phonemic inventory, or to what extent natural classes constrain evolutionary trajectories. ";
-      "Such hypotheses can be evaluated formally through comparisons among models that differ in their parameterization of substitution rates. ";
+      `Despite these limitations, the event-based formulation offers distinct advantages. `;
+      `Since segmental change is modeled explicitly as a stochastic process, it becomes possible to investigate questions that are difficult to address within traditional frameworks. `;
+      `For example, one may ask whether the frequency of a phoneme influences its diachronic stability, how rates of change depend on the size and composition of a phonemic inventory, or to what extent natural classes constrain evolutionary trajectories. `;
+      `Such hypotheses can be evaluated formally through comparisons among models that differ in their parameterization of substitution rates. `;
     };
 
     style.Par {
-      "More broadly, embedding sound change within a statistical framework enables both parameter estimation and principled model comparison. ";
-      "Competing hypotheses about linguistic evolution can be formalized as alternative probabilistic models and evaluated using standard inferential criteria. ";
-      "This strategy mirrors the development of molecular evolutionary theory, where increasingly realistic models have been proposed and tested against simpler alternatives. ";
-      "By adopting a similar model-based approach, historical linguistics gains a systematic means of assessing the explanatory adequacy of competing accounts of sound change. ";
+      `More broadly, embedding sound change within a statistical framework enables both parameter estimation and principled model comparison. `;
+      `Competing hypotheses about linguistic evolution can be formalized as alternative probabilistic models and evaluated using standard inferential criteria. `;
+      `This strategy mirrors the development of molecular evolutionary theory, where increasingly realistic models have been proposed and tested against simpler alternatives. `;
+      `By adopting a similar model-based approach, historical linguistics gains a systematic means of assessing the explanatory adequacy of competing accounts of sound change. `;
     };
   };
 }
@@ -1234,8 +1234,8 @@ class PaperMethodsSummary: Content {
 
   override GetBody(ContentStyle style) = Block {
     style.Par {
-      "A comprehensive account of the model specification and computational implementation is provided in the Supplemental Material. ";
-      "The discussion here summarizes the essential components of the framework and the structure of the empirical analyses. ";
+      `A comprehensive account of the model specification and computational implementation is provided in the Supplemental Material. `;
+      `The discussion here summarizes the essential components of the framework and the structure of the empirical analyses. `;
     };
   };
 }
@@ -1248,7 +1248,7 @@ class ManualAlignmentFigure: Content {
   var ExperimentData Data;
 
   Constructor(ExperimentData data) {
-    super.Constructor("An example of an aligned cognate set");
+    super.Constructor(`An example of an aligned cognate set`);
     Data = data;
   }
 
@@ -1258,7 +1258,7 @@ class ManualAlignmentFigure: Content {
   };
 
   override GetCaption(ContentStyle style) = Span {
-    "Manual alignment of the words for the concept ";
+    `Manual alignment of the words for the concept `;
     WordDisplay(style);
   };
 
@@ -1291,12 +1291,12 @@ class WordCountTable: Content {
   var ExperimentData Data;
 
   Constructor(ExperimentData data) {
-    super.Constructor("Manual Alignment");
+    super.Constructor(`Manual Alignment`);
     Data = data;
   }
 
   override GetCaption(ContentStyle style) = Span {
-    "Manual alignment of the words for the concept ";
+    `Manual alignment of the words for the concept `;
     style.SQuote {
       TextCase: AllLower;
       Data.FigureConcept.Name;
@@ -1330,36 +1330,36 @@ readonly PartitionAssignmentsFigure Figures.PartitionAssignments = new(MainResul
 
 class ModelInferenceSection: Content {
   Constructor {
-    super.Constructor("Model and Statistical Inference");
+    super.Constructor(`Model and Statistical Inference`);
   }
 
   override GetBody(ContentStyle style) = Block {
     var rule = MainResults.Data.Rule;
 
     style.Par {
-      "We assume that the languages in our sample are related by an unknown phylogenetic tree, ";
+      `We assume that the languages in our sample are related by an unknown phylogenetic tree, `;
       UnknownTree;
-      ", which encodes both their branching structure ";
+      `, which encodes both their branching structure `;
       SpanParens{Topology};
-      " and the expected number of phonemic transition events ";
+      ` and the expected number of phonemic transition events `;
       ExpectedEvents;
-      " along each branch. ";
-      "Evolution of word forms along the tree is modeled under TKF91";
+      ` along each branch. `;
+      `Evolution of word forms along the tree is modeled under TKF91`;
       Citep{Thorne1991};
-      ", an event-based continuous-time process in which three instantaneous operations are permitted: segmental substitution, insertion, and deletion. ";
-      "Insertions and deletions occur at rates ";
+      `, an event-based continuous-time process in which three instantaneous operations are permitted: segmental substitution, insertion, and deletion. `;
+      `Insertions and deletions occur at rates `;
       InsertionRate;
-      " and ";
+      ` and `;
       DeletionRate;
-      ", respectively, subject to the constraint ";
+      `, respectively, subject to the constraint `;
       InsertionRateCondition;
       DotSpace;
-      "Segmental substitution is modeled as a continuous-time Markov process whose states correspond to phonemes (the inventory comprises ";
+      `Segmental substitution is modeled as a continuous-time Markov process whose states correspond to phonemes (the inventory comprises `;
       MainResults.Data.UniqueSegments.Length;
-      " distinct segments). ";
-      "All pairwise substitution rates are specified by the rate matrix ";
+      ` distinct segments). `;
+      `All pairwise substitution rates are specified by the rate matrix `;
       RateMatrix;
-      ", which is governed by parameters ";
+      `, which is governed by parameters `;
       RateMatrixParams;
       DotSpace;
     };
@@ -1367,64 +1367,64 @@ class ModelInferenceSection: Content {
     style.AddTable(Figures.PartitionAssignments, Bottom | Top, 98%);
 
     style.Par {
-      "Parameter estimation is conducted within a Bayesian framework, with inference based on the joint posterior distribution of all model parameters: ";
+      `Parameter estimation is conducted within a Bayesian framework, with inference based on the joint posterior distribution of all model parameters: `;
     };
 
     style.AlignEquation(Equations.BayesianEstimation);
 
     style.Par {
       SegmentalInfo;
-      " denotes the observed segmental sequences of the cognate word forms. ";
-      "The likelihood function, ";
-      LiklihoodFunction;
-      ", is evaluated using the dynamic programming algorithm of";
+      ` denotes the observed segmental sequences of the cognate word forms. `;
+      `The likelihood function, `;
+      LikelihoodFunction;
+      `, is evaluated using the dynamic programming algorithm of`;
       Citet{Lunter2003};
       DotSpace;
-      "Prior distributions for most parameters follow conventions standard in phylogenetic modeling. ";
-      "The insertion and deletion rate parameters, however, are assigned independent exponential priors subject to the constraint ";
+      `Prior distributions for most parameters follow conventions standard in phylogenetic modeling. `;
+      `The insertion and deletion rate parameters, however, are assigned independent exponential priors subject to the constraint `;
       InsertionRateCondition;
       DotSpace;
-      "An alignment of length ";
+      `An alignment of length `;
       AlignmentLength;
-      " is assigned a geometric prior with parameter ";
+      ` is assigned a geometric prior with parameter `;
       InsertionProbability;
       DotSpace;
-      "Under the TKF91 process, the equilibrium distribution of alignment lengths is geometric with parameter ";
+      `Under the TKF91 process, the equilibrium distribution of alignment lengths is geometric with parameter `;
       InsertionProbability;
-      ", which motivates this choice. ";
-      "A more principled alternative would specify a fully generative prior over alignments conditional on the insertion and deletion rates, derived directly from the TKF91 process. ";
-      "The development of such priors for segmental homology structures remains an important objective for future research. ";
+      `, which motivates this choice. `;
+      `A more principled alternative would specify a fully generative prior over alignments conditional on the insertion and deletion rates, derived directly from the TKF91 process. `;
+      `The development of such priors for segmental homology structures remains an important objective for future research. `;
     };
 
     style.Par {
-      "The posterior distribution is approximated numerically using Markov chain Monte Carlo, or MCMC";
+      `The posterior distribution is approximated numerically using Markov chain Monte Carlo, or MCMC`;
       Citep{Metropolis1953; Hastings1970}; DotSpace;
-      "We construct a Markov chain whose state space consists of the full set of model parameters and whose stationary distribution coincides with the posterior distribution of interest. ";
-      "After convergence, the samples drawn from this chain constitute dependent but valid draws from the posterior. ";
-      "In addition to phylogenetic parameters, the MCMC algorithm jointly samples segmental alignments";
+      `We construct a Markov chain whose state space consists of the full set of model parameters and whose stationary distribution coincides with the posterior distribution of interest. `;
+      `After convergence, the samples drawn from this chain constitute dependent but valid draws from the posterior. `;
+      `In addition to phylogenetic parameters, the MCMC algorithm jointly samples segmental alignments`;
       Citep{Lunter2005a};
       DotSpace;
     };
 
     style.Par {
       var number = Enumerators.Cardinal(rule.Filters.Length);
-      "Segmental substitution is parameterized with reference to phonological natural classes, which are defined as sets of segments sharing phonetic features. ";
-      "The segment inventory is exhaustively partitioned into ";
+      `Segmental substitution is parameterized with reference to phonological natural classes, which are defined as sets of segments sharing phonetic features. `;
+      `The segment inventory is exhaustively partitioned into `;
       number;
-      " such classes, listed in ";
+      ` such classes, listed in `;
       style.TableReference(Figures.PartitionAssignments);
       DotSpace;
-      "Under the ";
+      `Under the `;
       NaturalModelName;
-      ", transition rates are allowed to vary across these ";
+      `, transition rates are allowed to vary across these `;
       number;
-      " classes. ";
-      "The model includes ";
+      ` classes. `;
+      `The model includes `;
       MainResults.Data.UniqueSegments.Length;
-      " parameters governing the equilibrium distribution and ";
+      ` parameters governing the equilibrium distribution and `;
       (rule.Filters.Length-1)^2-1;
-      " parameters specifying exchange rates among natural classes. ";
-      "Equilibrium frequencies are treated as random variables with a flat Dirichlet prior. ";
+      ` parameters specifying exchange rates among natural classes. `;
+      `Equilibrium frequencies are treated as random variables with a flat Dirichlet prior. `;
     };
   };
 }
@@ -1437,12 +1437,12 @@ class ConceptEncodingFigure: Content {
   var Attribute Concept;
 
   Constructor {
-    super.Constructor("Concept Encoding");
+    super.Constructor(`Concept Encoding`);
     Concept = attribute Concepts.Night;
   }
 
   override GetCaption(ContentStyle style) = Span {
-    "The concept "; style.SQuote{TextCase: TextCases.AllLower; Concept.Name}; " as coded in the data file.";
+    `The concept `; style.SQuote{TextCase: TextCases.AllLower; Concept.Name}; ` as coded in the data file.`;
   };
 
   override GetBody(ContentStyle style) = Paragraph {
@@ -1457,11 +1457,11 @@ readonly SegmentEncodingFigure Figures.SegmentEncoding = new;
 
 class SegmentEncodingFigure: Content {
   Constructor {
-    super.Constructor("Segment Encoding");
+    super.Constructor(`Segment Encoding`);
   }
 
   override GetCaption(ContentStyle style) = Span {
-    "The IPA-Unicode encoding of a segment.";
+    `The IPA-Unicode encoding of a segment.`;
   };
 
   override GetBody(ContentStyle style) = Paragraph {
@@ -1478,11 +1478,11 @@ readonly WorkflowFigure Figures.Workflow = new;
 
 class WorkflowFigure: Content {
   Constructor {
-    super.Constructor("Workflow");
+    super.Constructor(`Workflow`);
   }
 
   override GetCaption(ContentStyle style) = Span {
-    "The workflow of the experiment.";
+    `The workflow of the experiment.`;
   };
 
   Arrow(arrow) = Span {
@@ -1551,21 +1551,21 @@ readonly ConclusionSection PaperSections.Conclusion = new;
 
 class ConclusionSection: Content {
   Constructor {
-    super.Constructor("Conclusion");
+    super.Constructor(`Conclusion`);
   }
 
   override GetBody(ContentStyle style) = Block {
     style.Par {
-      "This study provides the first application of the TKF91 model to a linguistic dataset and demonstrates the advantages of modeling language change as a sequence of explicitly defined events. ";
-      "By operating directly on segmental forms rather than abstract cognate relationships, the framework preserves the signal in word forms and permits inference about the dynamics of sound change. ";
-      "The framework can, in principle, be extended to accommodate more complex forms of segmental change, including context-dependent processes. ";
-      "An event-based approach may also improve divergence-time estimation, which depends on quantifying the number of evolutionary events along the branches of a tree. ";
-      "When divergence times are estimated from abstract cognate characters, the nature of these events is often unclear. ";
-      "By contrast, the present model counts explicitly defined operations (segmental substitutions, insertions, and deletions) and thereby provides a more transparent basis for phylogenetic inference. ";
+      `This study provides the first application of the TKF91 model to a linguistic dataset and demonstrates the advantages of modeling language change as a sequence of explicitly defined events. `;
+      `By operating directly on segmental forms rather than abstract cognate relationships, the framework preserves the signal in word forms and permits inference about the dynamics of sound change. `;
+      `The framework can, in principle, be extended to accommodate more complex forms of segmental change, including context-dependent processes. `;
+      `An event-based approach may also improve divergence-time estimation, which depends on quantifying the number of evolutionary events along the branches of a tree. `;
+      `When divergence times are estimated from abstract cognate characters, the nature of these events is often unclear. `;
+      `By contrast, the present model counts explicitly defined operations (segmental substitutions, insertions, and deletions) and thereby provides a more transparent basis for phylogenetic inference. `;
     };
 
     style.Par {
-      "The code and data for this study are available on ";
+      `The code and data for this study are available on `;
       Span {
         TipAction: new URL("https://github.com/jhuelsenbeck/Linguistomics");
         TextColor: Colors.Blue;
@@ -1582,7 +1582,7 @@ readonly AcknowledgementsSection PaperSections.Acknowledgements = new;
 
 class AcknowledgementsSection: Content {
   Constructor {
-    super.Constructor("Acknowledgements");
+    super.Constructor(`Acknowledgements`);
   }
 
   override GetBody(ContentStyle style) = Block {
@@ -1605,7 +1605,7 @@ readonly FundingSection PaperSections.Funding = new;
 
 class FundingSection: Content {
   Constructor {
-    super.Constructor("Funding");
+    super.Constructor(`Funding`);
   }
 
   override GetBody(ContentStyle style) = Block {
@@ -1626,7 +1626,7 @@ readonly ContributionsSection PaperSections.Contributions = new;
 
 class ContributionsSection: Content {
   Constructor {
-    super.Constructor("Author contributions statement");
+    super.Constructor(`Author contributions statement`);
   }
 
   override GetBody(ContentStyle style) = Block {
@@ -1634,13 +1634,13 @@ class ContributionsSection: Content {
       if (style.IsAnonymous)
         DocLang.Anonymous;
       else {
-        style.ShowInitials(People.Goldstein_David); " collected data, ";
-        style.ShowInitials(People.Buchi_Éva); " reviewed it, ";
-        style.ShowInitials(People.McCreight_Shawn); " developed the control software, and ";
-        style.ShowInitials(People.Huelsenbeck_John); " developed the MCMC software. ";
+        style.ShowInitials(People.Goldstein_David); ` collected data, `;
+        style.ShowInitials(People.Buchi_Éva); ` reviewed it, `;
+        style.ShowInitials(People.McCreight_Shawn); ` developed the control software, and `;
+        style.ShowInitials(People.Huelsenbeck_John); ` developed the MCMC software. `;
         style.ShowInitials(People.Goldstein_David); CommaSpace;
-        style.ShowInitials(People.McCreight_Shawn); ", and ";
-        style.ShowInitials(People.Huelsenbeck_John); " wrote the manuscript. ";
+        style.ShowInitials(People.McCreight_Shawn); `, and `;
+        style.ShowInitials(People.Huelsenbeck_John); ` wrote the manuscript. `;
       }
     }
   };
@@ -1665,7 +1665,7 @@ class MethodsSection: Content {
 
   override GetBody(ContentStyle style) = Block {
     style.Par {
-      "This section outlines the assumptions of the evolutionary models, the procedures used for parameter estimation, and the statistical framework for comparing alternative models of segmental evolution. ";
+      `This section outlines the assumptions of the evolutionary models, the procedures used for parameter estimation, and the statistical framework for comparing alternative models of segmental evolution. `;
     };
   };
 }
@@ -1676,94 +1676,94 @@ readonly PhylogenySection PaperSections.Phylogeny = new;
 
 class PhylogenySection: Content {
   Constructor {
-    super.Constructor("Phylogeny");
+    super.Constructor(`Phylogeny`);
   }
 
   override GetBody(ContentStyle style) = Block {
     var data = MainResults.Data;
 
     style.Par {
-      "We assume that the languages in our study group are related by an unknown evolutionary tree, or phylogeny, denoted ";
+      `We assume that the languages in our study group are related by an unknown evolutionary tree, or phylogeny, denoted `;
       Phylogeny;
       DotSpace;
-      "The phylogeny encodes both the topological relationships among the ";
+      `The phylogeny encodes both the topological relationships among the `;
       NumLanguages;
-      " sampled languages and either their divergence times or the amount of evolutionary change accumulated along each branch. ";
+      ` sampled languages and either their divergence times or the amount of evolutionary change accumulated along each branch. `;
     };
 
     style.Par {
       style.FigureReference(Figures.ExampleTree);
-      " illustrates an example phylogeny for ";
+      ` illustrates an example phylogeny for `;
       SampledLanguages(data.Taxa.Length);
-      " languages. ";
-      "In evolutionary biology, trees are described as consisting of ";
+      ` languages. `;
+      `In evolutionary biology, trees are described as consisting of `;
       style.SQuote{"nodes"};
-      " and ";
+      ` and `;
       style.SQuoteEnd{"branches"};
-      "(Mathematicians instead use the terms ";
+      `(Mathematicians instead use the terms `;
       style.SQuote{"vertices"};
-      " and ";
+      ` and `;
       style.SQuote{"edges"};
-      ", respectively.) ";
-      "The terminal nodes, or tips, correspond to the sampled languages, while interior nodes represent divergence events. ";
-      "The tips are labeled ";
+      `, respectively.) `;
+      `The terminal nodes, or tips, correspond to the sampled languages, while interior nodes represent divergence events. `;
+      `The tips are labeled `;
       TipLabelNumbers;
-      ", and the interior nodes are labeled ";
+      `, and the interior nodes are labeled `;
       TipLabelInterior;
-      " in preorder sequence (i.e., sequentially from the tips toward the root). ";
-      "The root node is assigned the label ";
+      ` in preorder sequence (i.e., sequentially from the tips toward the root). `;
+      `The root node is assigned the label `;
       TipLastLabel;
       DotSpace;
-      "For any node ";
+      `For any node `;
       NodeIndex;
-      ", its immediate ancestor is denoted ";
+      `, its immediate ancestor is denoted `;
       AncestorNode(NodeIndex);
       DotSpace;
-      "In ";
+      `In `;
       style.FigureReference(Figures.ExampleTree);
-      ", for example, the ancestor of node 3 is ";
+      `, for example, the ancestor of node 3 is `;
       EqSpan{AncestorNode(3); Tex.Equals; 13};
       DotSpace;
 
-      "Branches connect the nodes of the tree and are represented as line segments in ";
+      `Branches connect the nodes of the tree and are represented as line segments in `;
       style.FigureReference(Figures.ExampleTree);
       DotSpace;
-      "Each branch is labeled by its descendant node. ";
-      "In ";
+      `Each branch is labeled by its descendant node. `;
+      `In `;
       style.FigureReference(Figures.ExampleTree);
-      ", for example, the branch connecting nodes 13 and 14 is labeled 15. ";
+      `, for example, the branch connecting nodes 13 and 14 is labeled 15. `;
     };
 
     style.Par {
-      "A phylogeny is an information-rich graph encoding both ancestry and divergence. ";
-      "Its topological component, denoted ";
+      `A phylogeny is an information-rich graph encoding both ancestry and divergence. `;
+      `Its topological component, denoted `;
       Topology;
-      ", specifies the pattern of relationships among the languages. ";
+      `, specifies the pattern of relationships among the languages. `;
       style.FigureReference(Figures.ExampleTree);
-      " indicates, for instance, that ";
+      ` indicates, for instance, that `;
       French;
-      " and ";
+      ` and `;
       Walloon;
-      " are each other's closest relatives. ";
-      "They share a more recent common ancestor with one another than with any other language in the tree (specifically, node 12 in ";
+      ` are each other's closest relatives. `;
+      `They share a more recent common ancestor with one another than with any other language in the tree (specifically, node 12 in `;
       style.FigureReference(Figures.ExampleTree);
-      "). ";
-      "The tree shown in ";
+      `). `;
+      `The tree shown in `;
       style.FigureReference(Figures.ExampleTree);
-      " represents only one possible topology among many. ";
-      "For ";
+      ` represents only one possible topology among many. `;
+      `For `;
       SampledLanguages(data.Taxa.Length);
-      " languages, there are ";
+      ` languages, there are `;
       Span {
         TextGroup: true;
         BranchFormula(data.Taxa.Length);
       };
-      " distinct rooted tree topologies. ";
-      "In general, the number of rooted trees is given by the product of the odd integers up to ";
+      ` distinct rooted tree topologies. `;
+      `In general, the number of rooted trees is given by the product of the odd integers up to `;
       MaxBranch;
-      ", namely ";
+      `, namely `;
       PossibleTrees; Tex.Equals; EqSpan {ProductList {1; 3; MaxBranch}}; DotSpace;
-      "We index these topologies as ";
+      `We index these topologies as `;
       EqSpan{
         EllipsisList{
           Topology sub 1;
@@ -1772,19 +1772,19 @@ class PhylogenySection: Content {
         };
       };
       DotSpace;
-      "The number of possible topologies grows extremely rapidly. ";
-      "For ";
+      `The number of possible topologies grows extremely rapidly. `;
+      `For `;
       var langnumber = 60;
       SampledLanguages(langnumber);
-      " languages, for example, there are ";
+      ` languages, for example, there are `;
       Span{
         TextEquation: true;
         TextScientific: true;
         TextDigits: 2;
         BranchFormula(langnumber);
       };
-      " distinct rooted trees. ";
-      "For comparison, the number of atoms in the observable universe is on the order of ";
+      ` distinct rooted trees. `;
+      `For comparison, the number of atoms in the observable universe is on the order of `;
       10 sup 80;
       DotSpace;
     };
@@ -1792,8 +1792,8 @@ class PhylogenySection: Content {
     style.AddFigure(Figures.ExampleTree, Bottom | Full, 80%);
 
     style.Par {
-      "The interior nodes of the tree correspond to divergence events that occurred at specific times in the past. ";
-      "These divergence times are denoted ";
+      `The interior nodes of the tree correspond to divergence events that occurred at specific times in the past. `;
+      `These divergence times are denoted `;
       EqSpan{
         Span{Bold; Time};
         Tex.Equals;
@@ -1807,19 +1807,19 @@ class PhylogenySection: Content {
       };
       DotSpace;
 
-      "All tip nodes are assigned time ";
+      `All tip nodes are assigned time `;
       EqSpan{Time; Tex.Equals; 0};
       DotSpace;
 
-      "We describe below a stochastic model of language change operating along the branches of the tree. ";
-      "Such models include a rate parameter governing the tempo of evolution, denoted ";
+      `We describe below a stochastic model of language change operating along the branches of the tree. `;
+      `Such models include a rate parameter governing the tempo of evolution, denoted `;
       SubstitutionRate;
-      ", which represents the instantaneous rate of segmental substitution. ";
-      "In the absence of external calibration (such as a known divergence time) divergence times and substitution rates are not separately identifiable. ";
-      "A high substitution rate combined with a short divergence time produces the same expected amount of change as a low rate combined with a long divergence time. ";
-      "For two languages that diverged at time ";
+      `, which represents the instantaneous rate of segmental substitution. `;
+      `In the absence of external calibration (such as a known divergence time) divergence times and substitution rates are not separately identifiable. `;
+      `A high substitution rate combined with a short divergence time produces the same expected amount of change as a low rate combined with a long divergence time. `;
+      `For two languages that diverged at time `;
       Time;
-      ", the expected number of substitution events along the path connecting them is ";
+      `, the expected number of substitution events along the path connecting them is `;
       EqSpan{
         ExpectedEvents;
         Tex.Equals;
@@ -1829,18 +1829,18 @@ class PhylogenySection: Content {
       };
       DotSpace;
 
-      "(The factor of two reflects the fact that the evolutionary path runs from one language to their common ancestor and then to the other language.) ";
-      "In the present study, each of the ";
+      `(The factor of two reflects the fact that the evolutionary path runs from one language to their common ancestor and then to the other language.) `;
+      `In the present study, each of the `;
       MaxBranches;
-      " branches is allowed to have its own substitution rate. ";
-      "Accordingly, the expected number of substitution events along the ";
+      ` branches is allowed to have its own substitution rate. `;
+      `Accordingly, the expected number of substitution events along the `;
       Ith;
-      " branch is ";
+      ` branch is `;
       ExpectedEventsPerBranch;
       DotSpace;
-      "Rather than estimating divergence times directly, we estimate the compound branch-length parameters ";
+      `Rather than estimating divergence times directly, we estimate the compound branch-length parameters `;
       EqSpan{ExpectedEvents sub sym.i};
-      ", measured in units of expected substitutions per segment. ";
+      `, measured in units of expected substitutions per segment. `;
     };
   };
 }
@@ -1850,7 +1850,7 @@ readonly PhylogenyDataSection PaperSections.PhylogenyData = new;
 
 class PhylogenyDataSection: Content {
   Constructor {
-    super.Constructor("Data");
+    super.Constructor(`Data`);
   }
 
   override GetBody(ContentStyle style) = Block {
@@ -1858,11 +1858,11 @@ class PhylogenyDataSection: Content {
     var ec   = new ExampleConcept(data, data.ExampleConcept);
 
     style.Par {
-      "Lexical similarities across languages provide evidence about their historical relationships. ";
-      "In this study, we draw on statistical methods developed in evolutionary biology, where phylogenetic relationships among species are inferred from shared morphological traits or from homologous DNA sequences sampled from the same gene across taxa. ";
-      "These methods rely on the assumption that the characters being compared are homologous—that is, that their similarity is attributable to common ancestry rather than independent innovation. ";
-      "In evolutionary biology, homology refers to similarity among traits attributable to descent from a common ancestor. ";
-      "As an illustration, consider the following DNA sequences sampled from three species:";
+      `Lexical similarities across languages provide evidence about their historical relationships. `;
+      `In this study, we draw on statistical methods developed in evolutionary biology, where phylogenetic relationships among species are inferred from shared morphological traits or from homologous DNA sequences sampled from the same gene across taxa. `;
+      `These methods rely on the assumption that the characters being compared are homologous—that is, that their similarity is attributable to common ancestry rather than independent innovation. `;
+      `In evolutionary biology, homology refers to similarity among traits attributable to descent from a common ancestor. `;
+      `As an illustration, consider the following DNA sequences sampled from three species:`;
     };
 
     style.BodyTable([1", 5"]) {
@@ -1885,69 +1885,69 @@ class PhylogenyDataSection: Content {
       "These sequences are partial mitochondrial DNA sequences reported by Gojobori ";
       Citep{Hayasaka1988};
       DotSpace;
-      "In the original study, the dataset comprised ";
+      `In the original study, the dataset comprised `;
       SampledLanguages(12);
-      " primate species and each sequence was 898 nucleotides in length. ";
-      "In phylogenetic analyses of DNA data, homology is assumed at two distinct levels. ";
-      "First, the sequences themselves must be homologous—that is, they must derive from the same gene in a common ancestor. ";
-      "At this level, homology is typically established through sequence similarity and synteny: the gene compared across species occupies the same genomic context, which means that it is located in the same or a closely corresponding position on the chromosome and flanked by the same neighboring genes. ";
+      ` primate species and each sequence was 898 nucleotides in length. `;
+      `In phylogenetic analyses of DNA data, homology is assumed at two distinct levels. `;
+      `First, the sequences themselves must be homologous—that is, they must derive from the same gene in a common ancestor. `;
+      `At this level, homology is typically established through sequence similarity and synteny: the gene compared across species occupies the same genomic context, which means that it is located in the same or a closely corresponding position on the chromosome and flanked by the same neighboring genes. `;
     };
 
     style.Par {
-      "Second, fine-scale homology must be determined within the sequences. ";
-      "The DNA sequences shown above are presented in aligned form, where each column is treated as homologous across species. ";
-      "For example, the first column, which contains the nucleotide A in all three species, is assumed to correspond to a single ancestral position. ";
-      "Under this assumption, the common ancestor of gorillas, chimpanzees, and humans possessed a nucleotide at that position homologous to the aligned column. ";
-      "Fine-scale homology is inferred computationally in a procedure known as ";
-      style.SQuoteEnd{"alignment"};
-      "Phylogenetic methods then proceed under the assumption that the inferred alignment correctly reflects true positional homology. ";
+      `Second, fine-scale homology must be determined within the sequences. `;
+      `The DNA sequences shown above are presented in aligned form, where each column is treated as homologous across species. `;
+      `For example, the first column, which contains the nucleotide A in all three species, is assumed to correspond to a single ancestral position. `;
+      `Under this assumption, the common ancestor of gorillas, chimpanzees, and humans possessed a nucleotide at that position homologous to the aligned column. `;
+      `Fine-scale homology is inferred computationally in a procedure known as `;
+      style.SQuoteEnd{`alignment`};
+      `Phylogenetic methods then proceed under the assumption that the inferred alignment correctly reflects true positional homology. `;
     };
 
     style.Par {
-      "Our treatment of linguistic data follows the general phylogenetic framework outlined above but differs from previous work in several important respects. ";
-      "As in most studies of linguistic phylogenetics, we restrict attention to the so-called ";
-      style.SQuote{"basic vocabulary"};
+      `Our treatment of linguistic data follows the general phylogenetic framework outlined above but differs from previous work in several important respects. `;
+      `As in most studies of linguistic phylogenetics, we restrict attention to the so-called `;
+      style.SQuote{`basic vocabulary`};
       Citep{Swadesh1952; Chang2015; Greenhill2021; Auderset2023; Heggarty2023};
-      ", as lexical items in this domain are comparatively resistant to borrowing. ";
-      "Unlike nearly all prior approaches, however, we base inference directly on phonemic word forms rather than on abstract cognate codings. ";
-      "For each concept in the dataset, homologous lexical items are grouped into a ";
-      Definition("cognate class");
+      `, as lexical items in this domain are comparatively resistant to borrowing. `;
+      `Unlike nearly all prior approaches, however, we base inference directly on phonemic word forms rather than on abstract cognate codings. `;
+      `For each concept in the dataset, homologous lexical items are grouped into a `;
+      Definition(`cognate class`);
       DotSpace;
-      "Within each class, word forms are represented phonemically using the International Phonetic Alphabet ";
+      `Within each class, word forms are represented phonemically using the International Phonetic Alphabet `;
       Citep{IPA1999};
       DotSpace;
-      "As an illustration, consider the cognate class for the concept ";
+      `As an illustration, consider the cognate class for the concept `;
       style.SQuote{ec.Name};
-      ":";
+      `:`;
     };
 
     SegmentTable(style, ec, data, true);
 
     style.Par {
-      "The word for ";
+      `The word for `;
       style.SQuote{ec.Name};
-      " in ";
+      ` in `;
       ec.Taxon.Language;
-      ", for example, is ";
+      `, for example, is `;
       TextIpa{ec.LangWord};
       DotSpace;
-      "The alignment matrix presupposes that fine-scale segmental homology has been specified. ";
-      "For instance, it treats the glide ";
-      TextIpa{"j"};
-      " in Romanian, Spanish, French, Friulian, and Italian as homologous across these languages. ";
-      "Dashes indicate the absence of a segment homologous to those present in other forms at that alignment position. ";
-      "As discussed below, this alignment is not unique. ";
+      `The alignment matrix presupposes that fine-scale segmental homology has been specified. `;
+      `For instance, it treats the glide `;
+      TextIpa{`j`};
+      ` in Romanian, Spanish, French, Friulian, and Italian as homologous across these languages. `;
+      `Dashes indicate the absence of a segment homologous to those present in other forms at that alignment position. `;
+      `As discussed below, this alignment is not unique. `;
       style.FigureReference(Figures.Alignment);
-      " presents two alternative homology assignments. ";
+      ` presents two alternative homology assignments. `;
     };
 
     style.Par {
-      "Formally, a segmental alignment, denoted ";
+      `Formally, a segmental alignment, denoted `;
       SegmentalAlignment;
-      ", is obtained by combining the observed segmental strings with a specification of segmental homology. ";
-      "Let the segmental information for the ";
+      `, is obtained by combining the observed segmental strings with a specification of segmental homology. `;
+      `Let the segmental information for the `;
       NumLanguages;
-      " languages be denoted ";
+      ` languages be denoted `;
       EqSpan{
         SegmentalInfo;
         Tex.Equals;
@@ -1959,14 +1959,14 @@ class PhylogenyDataSection: Content {
           }
         }
       };
-      ", where ";
+      `, where `;
       Segment sub sym.i;
-      " represents the segmental string of the ";
+      ` represents the segmental string of the `;
       Ith;
-      " language. ";
-      "For the cognate class ";
+      ` language. `;
+      `For the cognate class `;
       style.SQuote{ec.Name};
-      ", the observed segmental strings are:";
+      `, the observed segmental strings are:`;
     };
 
     SegmentTable(style, ec, MainResults.Data, false);
@@ -1974,19 +1974,19 @@ class PhylogenyDataSection: Content {
     style.AddFigure(Figures.Alignment, Bottom | Full, 80%);
 
     style.Par {
-      "For example, for ";
+      `For example, for `;
       ec.Taxon.Language;
-      " we have ";
+      ` we have `;
       EqSpan{
         Segment sub 1;
         Tex.Equals;
         SpanParens{ec.LangWord}
       };
       DotSpace;
-      "An alignment is determined by a homology map ";
+      `An alignment is determined by a homology map `;
       HomologyMap;
-      ", which specifies which segmental positions correspond across languages. ";
-      "The alignment is therefore given by ";
+      `, which specifies which segmental positions correspond across languages. `;
+      `The alignment is therefore given by `;
       EqSpan{
         SegmentalAlignment;
         Tex.Equals;
@@ -1997,19 +1997,19 @@ class PhylogenyDataSection: Content {
       };
       DotSpace;
       style.FigureReference(Figures.Alignment);
-      " provides two examples of alignments for ";
+      ` provides two examples of alignments for `;
       style.SQuote{ec.Name};
-      " arising from different homology maps. ";
+      ` arising from different homology maps. `;
     };
 
     style.Par {
-      "Word forms are directly observable, whereas segmental alignments are not. ";
-      "Multiple homology assignments are often compatible with a given set of cognate forms, and the alignment for ";
+      `Word forms are directly observable, whereas segmental alignments are not. `;
+      `Multiple homology assignments are often compatible with a given set of cognate forms, and the alignment for `;
       style.SQuote{ec.Name};
-      " shown above represents only one such possibility. ";
-      "In this study, we develop a statistical framework that treats segmental homology as a latent variable and integrates over its uncertainty. ";
-      "Rather than conditioning on a single alignment, the method considers all possible segmental alignments within a cognate class, weighting each by its posterior probability under the model. ";
-      "Inference is therefore averaged over alignment uncertainty rather than predicated on a fixed homology assignment. ";
+      ` shown above represents only one such possibility. `;
+      `In this study, we develop a statistical framework that treats segmental homology as a latent variable and integrates over its uncertainty. `;
+      `Rather than conditioning on a single alignment, the method considers all possible segmental alignments within a cognate class, weighting each by its posterior probability under the model. `;
+      `Inference is therefore averaged over alignment uncertainty rather than predicated on a fixed homology assignment. `;
     };
   };
 }
@@ -2020,18 +2020,18 @@ readonly PhylogenyModelSection PaperSections.PhylogenyModel = new;
 
 class PhylogenyModelSection: Content {
   Constructor {
-    super.Constructor("Segmental evolution model");
+    super.Constructor(`Segmental evolution model`);
   }
 
   override GetBody(ContentStyle style) = Block {
      style.Par {
-      "We model the evolution of cognate word forms along the branches of a phylogenetic tree as a sequence of segmental substitutions, insertions, and deletions. ";
-      "Substitution events are described by a continuous-time Markov process whose state space consists of the phonemic segments in the inventory. ";
-      "Central to this process is a rate matrix specifying the instantaneous rate of change between all ordered pairs of states. ";
-      "For illustration, consider a simplified model with ";
+      `We model the evolution of cognate word forms along the branches of a phylogenetic tree as a sequence of segmental substitutions, insertions, and deletions. `;
+      `Substitution events are described by a continuous-time Markov process whose state space consists of the phonemic segments in the inventory. `;
+      `Central to this process is a rate matrix specifying the instantaneous rate of change between all ordered pairs of states. `;
+      `For illustration, consider a simplified model with `;
       Enumerators.Cardinal(StateSection.StateCount);
-      " segments as states. ";
-      "The instantaneous transition rates can be represented in tabular form as follows:";
+      ` segments as states. `;
+      `The instantaneous transition rates can be represented in tabular form as follows:`;
     };
 
     style.CenterFigure {
@@ -2041,128 +2041,128 @@ class PhylogenyModelSection: Content {
     };
 
     style.Par {
-      "In this table, ";
+      `In this table, `;
       RateChange;
-      " denotes the instantaneous rate of change from segment ";
+      ` denotes the instantaneous rate of change from segment `;
       sym.i;
-      " to segment ";
+      ` to segment `;
       sym.j;
-      ". The diagonal elements ";
+      `. The diagonal elements `;
       qii;
-      " are defined so that each row of the matrix sums to zero, i.e., ";
+      ` are defined so that each row of the matrix sums to zero, i.e., `;
       DiagonalElements;
       DotSpace;
-      "Since these diagonal entries are negative, the quantity ";
+      `Since these diagonal entries are negative, the quantity `;
       -qii;
-      " can be interpreted as the total rate at which the process leaves state ";
+      ` can be interpreted as the total rate at which the process leaves state `;
       sym.i;
       DotSpace;
-      "In matrix notation, the substitution process is summarized as:";
+      `In matrix notation, the substitution process is summarized as:`;
     };
 
     style.AlignEquation(RatesOfChangeBetweenStates);
 
     style.Par {
-      "The scalar parameter ";
+      `The scalar parameter `;
       RateMatrixScale;
-      " rescales the matrix so that the equilibrium-weighted average substitution rate equals 1.0. ";
-      "Under this normalization, a branch length equals the expected number of substitutions per segment along that branch. ";
+      ` rescales the matrix so that the equilibrium-weighted average substitution rate equals 1.0. `;
+      `Under this normalization, a branch length equals the expected number of substitutions per segment along that branch. `;
     };
 
     style.Par {
-      "A continuous-time Markov process admits a straightforward probabilistic interpretation. ";
-      "When the process occupies state ";
+      `A continuous-time Markov process admits a straightforward probabilistic interpretation. `;
+      `When the process occupies state `;
       sym.i;
-      ", the waiting time until the next substitution event is exponentially distributed with rate parameter ";
+      `, the waiting time until the next substitution event is exponentially distributed with rate parameter `;
       -qii; DotSpace;
-      "Conditional on a substitution occurring, the probability that the next state is ";
+      `Conditional on a substitution occurring, the probability that the next state is `;
       sym.j;
-      " (for ";
+      ` (for `;
       EqSpan {sym.i;Tex.neq; sym.j};
-      ") is ";
+      `) is `;
       EqSpan{-qij; Tex.Divide; qii;};
       DotSpace;
-      "Several quantities of interest follow directly from the rate matrix ";
+      `Several quantities of interest follow directly from the rate matrix `;
       RateMatrix; DotSpace;
-      "For example, the probability of transitioning from state ";
-      sym.i; " to state "; sym.j;
-      " over an interval of length ";
+      `For example, the probability of transitioning from state `;
+      sym.i; ` to state `; sym.j;
+      ` over an interval of length `;
       ExpectedEvents;
-      " is obtained by matrix exponentiation, ";
+      ` is obtained by matrix exponentiation, `;
       ExponentiationOfRateMatrix; DotSpace;
-      "The process also admits a stationary, or equilibrium, distribution ";
+      `The process also admits a stationary, or equilibrium, distribution `;
       EquilibriumDistribution;
-      ", which represents the long-run probability of observing each state. ";
-      "This distribution is characterized as the solution to ";
+      `, which represents the long-run probability of observing each state. `;
+      `This distribution is characterized as the solution to `;
       RateMatrixSolution; DotSpace;
-      "Both the transition probabilities and the equilibrium distribution enter into the likelihood calculation described below. ";
+      `Both the transition probabilities and the equilibrium distribution enter into the likelihood calculation described below. `;
     };
 
     style.Par {
-      "Insertions and deletions of individual segments occur at rates ";
-      InsertDelete(" and ");
-      ", respectively. ";
-      "The long-term behavior of the process depends critically on the relationship between these rates. ";
-      "If ";
+      `Insertions and deletions of individual segments occur at rates `;
+      InsertDelete(` and `);
+      `, respectively. `;
+      `The long-term behavior of the process depends critically on the relationship between these rates. `;
+      `If `;
       InsertDelete(Tex.gt);
-      ", insertions occur more frequently than deletions on average and word lengths increase without bound. ";
-      "Conversely, if ";
+      `, insertions occur more frequently than deletions on average and word lengths increase without bound. `;
+      `Conversely, if `;
       InsertDelete(Tex.lt);
-      ", deletions dominate and word forms shrink progressively, eventually collapsing to length zero. ";
+      `, deletions dominate and word forms shrink progressively, eventually collapsing to length zero. `;
     };
 
     style.Par {
-      "The TKF91 model of DNA sequence evolution permits single nucleotides to be inserted and deleted at rates ";
-      InsertDelete(" and ");
+      `The TKF91 model of DNA sequence evolution permits single nucleotides to be inserted and deleted at rates `;
+      InsertDelete(` and `);
       Citep{Thorne1991};
       DotSpace;
-      "To formalize this process, Thorne et al. introduced a representation in which adjacent nucleotides are connected by invisible links. ";
-      "Each nucleotide is associated with the link immediately to its right and the left-most position is preceded by a special link known as the immortal link. ";
-      "Insertions occur to the right of an existing link and generate a new nucleotide together with a new link. ";
-      "Deletions remove a nucleotide and its associated link, but the immortal link itself is never deleted. ";
-      "This construction prevents the process from going extinct, even when ";
+      `To formalize this process, Thorne et al. introduced a representation in which adjacent nucleotides are connected by invisible links. `;
+      `Each nucleotide is associated with the link immediately to its right and the left-most position is preceded by a special link known as the immortal link. `;
+      `Insertions occur to the right of an existing link and generate a new nucleotide together with a new link. `;
+      `Deletions remove a nucleotide and its associated link, but the immortal link itself is never deleted. `;
+      `This construction prevents the process from going extinct, even when `;
       InsertDelete(Tex.lt);
-      ", because a new nucleotide (and its link) can always be inserted to the right of the immortal link. ";
+      `, because a new nucleotide (and its link) can always be inserted to the right of the immortal link. `;
     };
 
     style.Par {
-      "The TKF91 model assumes that the insertion rate is strictly less than the deletion rate ";
+      `The TKF91 model assumes that the insertion rate is strictly less than the deletion rate `;
       SpanParens{InsertDelete(Tex.lt)};
-      ", which ensures that sequence length has a stationary distribution. ";
-      "Under this condition, the equilibrium distribution of sequence length is geometric with parameter ";
+      `, which ensures that sequence length has a stationary distribution. `;
+      `Under this condition, the equilibrium distribution of sequence length is geometric with parameter `;
       InsertDelete(Tex.Divide);
       DotSpace;
-      "We adopt this constraint in the present study. ";
-      "The model implemented here is in fact identical to TKF91 with respect to insertions and deletions. ";
-      "It differs only in the substitution component. ";
-      "Whereas TKF91 employs a four-state nucleotide substitution process, we replace it with a continuous-time Markov model defined over the segmental inventory. ";
+      `We adopt this constraint in the present study. `;
+      `The model implemented here is in fact identical to TKF91 with respect to insertions and deletions. `;
+      `It differs only in the substitution component. `;
+      `Whereas TKF91 employs a four-state nucleotide substitution process, we replace it with a continuous-time Markov model defined over the segmental inventory. `;
     };
 
     style.Par {
-      "The combined substitution and insertion–deletion process can be described as follows. ";
-      "Consider a sequence of length ";
+      `The combined substitution and insertion–deletion process can be described as follows. `;
+      `Consider a sequence of length `;
       WordLength;
-      ", with ";
+      `, with `;
       WordLength sub sym.i;
-      " instances of segment type ";
+      ` instances of segment type `;
       sym.i;
       DotSpace;
-      "The waiting time until the next evolutionary event (substitution, insertion, or deletion) is exponentially distributed with rate parameter: ";
+      `The waiting time until the next evolutionary event (substitution, insertion, or deletion) is exponentially distributed with rate parameter: `;
     };
 
     style.AlignEquation(InDelDistribution);
 
     style.Par {
-      "Conditional on an event occurring, the probability that it is a substitution equals ";
+      `Conditional on an event occurring, the probability that it is a substitution equals `;
       InDelProbability;
-      ", the probability of an insertion equals ";
+      `, the probability of an insertion equals `;
       EventInsertionProbability;
-      ", and the probability of a deletion equals ";
+      `, and the probability of a deletion equals `;
       EventDeletionProbability;
       DotSpace;
-      "Since insertions and deletions operate on links that define positional homology, the alignment map ";
+      `Since insertions and deletions operate on links that define positional homology, the alignment map `;
       HomologyMap;
-      " crucially becomes an explicit parameter of the model rather than a fixed input. ";
+      ` crucially becomes an explicit parameter of the model rather than a fixed input. `;
     };
   };
 }
@@ -2173,47 +2173,47 @@ readonly BayesianParametersSection PaperSections.BayesianParameters = new;
 
 class BayesianParametersSection: Content {
   Constructor {
-    super.Constructor("Bayesian estimation of model parameters");
+    super.Constructor(`Bayesian estimation of model parameters`);
   }
 
   override GetBody(ContentStyle style) = Block {
     style.Par {
-      "Model parameters are estimated within a Bayesian framework. ";
-      "Inference is based on the posterior distribution of the parameters, obtained via Bayes’ rule:";
+      `Model parameters are estimated within a Bayesian framework. `;
+      `Inference is based on the posterior distribution of the parameters, obtained via Bayes’ rule:`;
     };
 
     style.AlignEquation(BayesTheorem);
 
     style.Par {
-      "In words, the posterior distribution conditional on the observations is proportional to the likelihood ";
+      `In words, the posterior distribution conditional on the observations is proportional to the likelihood `;
       InBrackets{POP};
-      " multiplied by the prior distribution ";
+      ` multiplied by the prior distribution `;
       InBrackets{PP};
-      " and normalized by the marginal likelihood ";
+      ` and normalized by the marginal likelihood `;
       InBrackets{PO};
       DotSpace;
     };
 
     style.Par {
-      "In this study, parameters include:";
+      `In this study, parameters include:`;
     };
 
     style.BodyTable([new(1", null, null, HAligns.Right), 20pt, 4"]) {
       ParamRow {
         ParamList(Topology);
-        "Tree Topologies";
+        `Tree Topologies`;
       };
       ParamRow {
         ParamList(ExpectedEvents);
-        "Branch-length parameters";
+        `Branch-length parameters`;
       };
       ParamRow {
         EqSpan {RateMatrixParams};
         Span {RateMatrixParams.Description; Space; EqSpan {RateMatrix}};
       };
       ParamRow {
-        EqSpan {InsertDelete(", "); Space; SpanParens {InsertDelete(Tex.lt)}};
-        "Insertion and deletion rates";
+        EqSpan {InsertDelete(`, `); Space; SpanParens {InsertDelete(Tex.lt)}};
+        `Insertion and deletion rates`;
       };
       ParamRow {
         HomologyMap;
@@ -2222,34 +2222,34 @@ class BayesianParametersSection: Content {
     };
 
     style.Par {
-      "The joint posterior distribution of the parameters is therefore:";
+      `The joint posterior distribution of the parameters is therefore:`;
     };
 
     style.AlignEquation(PosteriorProbabilityDistribution);
 
     style.Par {
-      "We highlight that the likelihood is marginalized over all possible segmental alignments: "
+      `We highlight that the likelihood is marginalized over all possible segmental alignments: `
     };
 
     style.AlignEquation(MarginalizationOverAlignments);
 
     style.Par {
-      "Since the summation extends over all admissible alignment maps, ";
-      "inference does not condition on any single alignment being correct. ";
-      "Similarly, the marginal likelihood integrates over all possible parameter values:";
+      `Since the summation extends over all admissible alignment maps, `;
+      `inference does not condition on any single alignment being correct. `;
+      `Similarly, the marginal likelihood integrates over all possible parameter values:`;
     };
 
     style.AlignEquation(MarginalLikelihoodParameters);
 
     style.Par {
-      "The integrals represent integration over branch lengths, substitution-model parameters, and insertion-deletion rates, subject to the constraint ";
+      `The integrals represent integration over branch lengths, substitution-model parameters, and insertion-deletion rates, subject to the constraint `;
       SpanParens{InsertDelete(Tex.lt)};
       DotSpace;
-      "The likelihood itself is computed on a per-word basis using the dynamic programming algorithm of ";
+      `The likelihood itself is computed on a per-word basis using the dynamic programming algorithm of `;
       Citet{Lunter2003};
-      ", which conditions on a specific alignment. ";
-      "Although the posterior distribution can be expressed analytically, the high-dimensional summations and integrals required for exact evaluation are intractable. ";
-      "We therefore approximate the joint posterior distribution numerically using Markov chain Monte Carlo (MCMC). ";
+      `, which conditions on a specific alignment. `;
+      `Although the posterior distribution can be expressed analytically, the high-dimensional summations and integrals required for exact evaluation are intractable. `;
+      `We therefore approximate the joint posterior distribution numerically using Markov chain Monte Carlo (MCMC). `;
     };
   };
 }
@@ -2260,90 +2260,90 @@ readonly MCMCSection PaperSections.MCMC = new;
 
 class MCMCSection: Content {
   Constructor {
-    super.Constructor("Markov chain Monte Carlo");
+    super.Constructor(`Markov chain Monte Carlo`);
   }
 
   override GetBody(ContentStyle style) = Block {
     style.Par {
-      "Markov chain Monte Carlo (MCMC) provides a numerical method for approximating the posterior distribution of model parameters. ";
-      "The goal is to construct a Markov chain whose state space consists of parameter values and whose stationary distribution coincides with the posterior distribution of interest. ";
+      `Markov chain Monte Carlo (MCMC) provides a numerical method for approximating the posterior distribution of model parameters. `;
+      `The goal is to construct a Markov chain whose state space consists of parameter values and whose stationary distribution coincides with the posterior distribution of interest. `;
       Citet{Metropolis1953};
-      " and ";
+      ` and `;
       Citet{Hastings1970};
-      " describe general procedures for constructing such chains. ";
-      "Once stationarity has been reached, successive samples from the chain constitute dependent but asymptotically valid draws from the posterior distribution. ";
-      "We implement the Metropolis–Hastings algorithm as follows:";
+      ` describe general procedures for constructing such chains. `;
+      `Once stationarity has been reached, successive samples from the chain constitute dependent but asymptotically valid draws from the posterior distribution. `;
+      `We implement the Metropolis–Hastings algorithm as follows:`;
     };
 
     style.NumberedList {
       Paragraph {
-        "Let the current state of the chain be denoted ";
+        `Let the current state of the chain be denoted `;
         RateMatrixParams;
-        ". If this is the initial iteration, initialize ";
+        `. If this is the initial iteration, initialize `;
         RateMatrixParams;
-        ", for example by drawing from the prior distribution.";
+        `, for example by drawing from the prior distribution.`;
       };
 
       Paragraph {
-        "Propose a new state, denoted ";
+        `Propose a new state, denoted `;
         NewValueProposal;
-        ", by generating a random vector ";
+        `, by generating a random vector `;
         RandomNumber;
-        " from a specified proposal distribution and defining ";
+        ` from a specified proposal distribution and defining `;
         EqSpan{
           NewValueProposal;
           Tex.Equals;
-          "h"; Arguments{RateMatrixParams; RandomNumber;}
+          `h`; Arguments{RateMatrixParams; RandomNumber;}
         };
         DotSpace;
-        "Let ";
+        `Let `;
         NewProposal(RateMatrixParams, NewValueProposal);
-        " denote the proposal density for the forward move and ";
+        ` denote the proposal density for the forward move and `;
         NewProposal(NewValueProposal, RateMatrixParams);
-        " the corresponding reverse-move density.";
+        ` the corresponding reverse-move density.`;
       };
 
       ListItem {
         FirstIndent: 0;
-        "Compute the Metropolis–Hastings acceptance probability:";
+        `Compute the Metropolis–Hastings acceptance probability:`;
         ProbOfAcceptingProposal;
-        "This quantity equals the product of the likelihood ratio, prior ratio, and proposal ratio.";
+        `This quantity equals the product of the likelihood ratio, prior ratio, and proposal ratio.`;
       };
 
       Paragraph {
-        "Draw a uniform random variable ";
+        `Draw a uniform random variable `;
         EqSpan{RandomNumber};
-        " from the interval (0,1). ";
-        "If ";
+        ` from the interval (0,1). `;
+        `If `;
         EqSpan{RandomNumber; Tex.lt; ProbOfAccepting};
-        ", accept the proposal and set ";
+        `, accept the proposal and set `;
         EqSpan{RateMatrixParams; Tex.Equals; NewValueProposal};
-        ". Otherwise, reject the proposal and retain the current state.";
+        `. Otherwise, reject the proposal and retain the current state.`;
       };
 
       Paragraph {
-        "Repeat from step 1.";
+        `Repeat from step 1.`;
       };
     };
 
     style.Par {
-      "The proposal mechanisms employed here are standard in phylogenetic inference, including the LOCAL move for updating tree topologies and branch lengths";
+      `The proposal mechanisms employed here are standard in phylogenetic inference, including the LOCAL move for updating tree topologies and branch lengths`;
       Citep{Larget1999};
       DotSpace;
-      "The distinctive feature of the present analysis is the inclusion of proposals for segmental alignments. ";
-      "We implement the alignment proposal strategy described by";
+      `The distinctive feature of the present analysis is the inclusion of proposals for segmental alignments. `;
+      `We implement the alignment proposal strategy described by`;
       Citet{Lunter2005b};
       DotSpace;
     };
 
     style.Par {
-      "In practice, the Markov chain is run for a large number of iterations. ";
-      "At each iteration, a proposed move is either accepted or rejected, which produces a stochastic sequence of parameter states. ";
-      "States are recorded at regular intervals. ";
-      "In our analysis, every 100th iteration was retained. ";
-      "Posterior summaries are derived from the retained samples. ";
-      "For example, the proportion of samples in which a particular alignment appears provides a Monte Carlo estimate of its posterior probability and the proportion supporting a given tree topology provides a corresponding estimate for that topology. " ;
-      "Marginal posterior distributions for continuous parameters are estimated from the empirical distribution of sampled values. ";
+      `In practice, the Markov chain is run for a large number of iterations. `;
+      `At each iteration, a proposed move is either accepted or rejected, which produces a stochastic sequence of parameter states. `;
+      `States are recorded at regular intervals. `;
+      `In our analysis, every 100th iteration was retained. `;
+      `Posterior summaries are derived from the retained samples. `;
+      `For example, the proportion of samples in which a particular alignment appears provides a Monte Carlo estimate of its posterior probability and the proportion supporting a given tree topology provides a corresponding estimate for that topology. ` ;
+      `Marginal posterior distributions for continuous parameters are estimated from the empirical distribution of sampled values. `;
     };
   };
 }
@@ -2354,93 +2354,93 @@ readonly MCMCComparisonSection PaperSections.MCMCComparison = new;
 
 class MCMCComparisonSection: Content {
   Constructor {
-    super.Constructor("Model comparison");
+    super.Constructor(`Model comparison`);
   }
 
   override GetBody(ContentStyle style) = Block {
     style.Par {
-      "In Bayesian inference, parameter estimation proceeds from the joint posterior distribution, which we approximate using the Metropolis–Hastings algorithm. ";
-      "In many applications, however, the primary goal is to compare competing models and determine which provides the better account of the observed data. ";
-      "Bayesian model comparison is based on the marginal likelihoods of the models. ";
-      "Consider two linguistic models, ";
-      Model sub 1; " and "; Model sub 2;
-      ", with marginal likelihoods ";
-      PSM(1); " and "; PSM(2);
-      ", respectively, computed for the same dataset. ";
-      "The ratio of these marginal likelihoods is the Bayes factor:";
+      `In Bayesian inference, parameter estimation proceeds from the joint posterior distribution, which we approximate using the Metropolis–Hastings algorithm. `;
+      `In many applications, however, the primary goal is to compare competing models and determine which provides the better account of the observed data. `;
+      `Bayesian model comparison is based on the marginal likelihoods of the models. `;
+      `Consider two linguistic models, `;
+      Model sub 1; ` and `; Model sub 2;
+      `, with marginal likelihoods `;
+      PSM(1); ` and `; PSM(2);
+      `, respectively, computed for the same dataset. `;
+      `The ratio of these marginal likelihoods is the Bayes factor:`;
     };
 
     style.AlignEquation(ModelComparison);
 
     style.Par {
-      "The Bayes factor quantifies the relative support for the two models. ";
-      "A value greater than one favors ";
+      `The Bayes factor quantifies the relative support for the two models. `;
+      `A value greater than one favors `;
       Model sub 1;
-      ", whereas a value less than one favors ";
+      `, whereas a value less than one favors `;
       Model sub 2;
       DotSpace;
-      "Unlike frequentist model comparison, Bayesian inference does not rely on ";
-      textit{"p"};
-      "-values. ";
-      "Instead, Bayes factors are interpreted either directly or on a logarithmic scale. ";
+      `Unlike frequentist model comparison, Bayesian inference does not rely on `;
+      textit{`p`};
+      `-values. `;
+      `Instead, Bayes factors are interpreted either directly or on a logarithmic scale. `;
       Citet{Jeffreys1961};
-      " proposed the following conventional guidelines:";
+      ` proposed the following conventional guidelines:`;
     };
 
     style.BodyTable([1", 1", 3"]) {
       Row(BorderB(0.5pt)) {
         BayesFactor;
-        Span {"log" sub 10; BayesFactor};
-        "Interpretation";
+        Span {Tex.log sub 10; BayesFactor};
+        `Interpretation`;
       };
       Row {
         Span {1; Tex.Minus; 3.2};
         Span {0; Tex.Minus; 1/2};
-        "Not worth a bare mention";
+        `Not worth a bare mention`;
       };
       Row {
         Span {3.2; Tex.Minus; 10};
         Span {1/2; Tex.Minus; 1};
-        "Substantial";
+        `Substantial`;
       };
       Row {
         Span {10; Tex.Minus; 100};
         Span {1; Tex.Minus; 2};
-        "Strong";
+        `Strong`;
       };
       Row {
         Span {Tex.gt; 100};
         Span {Tex.gt; 2};
-        "Decisive";
+        `Decisive`;
       };
     };
 
     style.Par {
-      "Bayesian model comparison automatically accounts for model complexity through integration over parameter space. ";
-      "More complex models distribute prior probability mass over a higher-dimensional space, which effectively penalizes unnecessary parameters. ";
-      "Consequently, no additional correction for model size, such as a null distribution comparison, is required.";
+      `Bayesian model comparison automatically accounts for model complexity through integration over parameter space. `;
+      `More complex models distribute prior probability mass over a higher-dimensional space, which effectively penalizes unnecessary parameters. `;
+      `Consequently, no additional correction for model size, such as a null distribution comparison, is required.`;
     };
 
     style.Par {
-      "A practical challenge in Bayesian model comparison is the numerical approximation of marginal likelihoods. ";
-      "Several strategies are available. ";
-      "One approach constructs a Markov chain that moves between models of differing dimensionality via reversible-jump MCMC";
+      `A practical challenge in Bayesian model comparison is the numerical approximation of marginal likelihoods. `;
+      `Several strategies are available. `;
+      `One approach constructs a Markov chain that moves between models of differing dimensionality via reversible-jump MCMC`;
       Citep{Green1995};
       DotSpace;
-      "Another approach estimates marginal likelihoods using path-sampling or thermodynamic integration, in which a series of MCMC chains explores intermediate distributions between the prior and posterior";
+      `Another approach estimates marginal likelihoods using path-sampling or thermodynamic integration, in which a series of MCMC chains explores intermediate distributions between the prior and posterior`;
       Citep{Lartillot2006; Xie2010};
       DotSpace;
     };
 
    style.Par {
-      "Three models of segmental evolution are compared in this study. ";
-      "The first is isomorphic to the Jukes–Cantor model";
+      `Three models of segmental evolution are compared in this study. `;
+      `The first is isomorphic to the Jukes–Cantor model`;
       Citep{Jukes1969};
-      " and assumes equal rates of change between all segment pairs. ";
-      "The second corresponds to the Felsenstein model";
+      ` and assumes equal rates of change between all segment pairs. `;
+      `The second corresponds to the Felsenstein model`;
       Citep{Felsenstein1981};
-      ", in which substitution rates are proportional to the stationary frequency of the destination state. ";
-      "The third, the Natural Class Model, partitions segments into ten articulatorily defined classes and estimates separate rates for changes within classes and between classes.";
+      `, in which substitution rates are proportional to the stationary frequency of the destination state. `;
+      `The third, the Natural Class Model, partitions segments into ten articulatorily defined classes and estimates separate rates for changes within classes and between classes.`;
     };
   };
 }
@@ -2451,17 +2451,17 @@ readonly UsedCognatesSection PaperSections.UsedCognates = new;
 
 class UsedCognatesSection: Content {
   Constructor {
-    super.Constructor("Cognates Sets");
+    super.Constructor(`Cognates Sets`);
   }
 
   override GetBody(ContentStyle style) = Block {
     var data = MainResults.Data;
 
     style.Par {
-      "The dataset contains "; data.UsedCognates.Length;
-      " cognate sets comprising "; data.WordCount;
-      " word forms and "; data.UniqueSegments.Length;
-      " distinct phonemic segments distributed across "; data.UsedConcepts.Length; " concepts: ";
+      `The dataset contains `; data.UsedCognates.Length;
+      ` cognate sets comprising `; data.WordCount;
+      ` word forms and `; data.UniqueSegments.Length;
+      ` distinct phonemic segments distributed across `; data.UsedConcepts.Length; ` concepts: `;
       PaperDataSection.ConceptList(data, style); DotSpace;
     };
   };
@@ -2473,7 +2473,7 @@ readonly WorkflowSection PaperSections.Workflow = new;
 
 class WorkflowSection: Content {
   Constructor {
-    super.Constructor("Workflow");
+    super.Constructor(`Workflow`);
   }
 
   override GetBody(ContentStyle style) = Block {
@@ -2482,60 +2482,60 @@ class WorkflowSection: Content {
     style.AddFigure(Figures.Workflow, Bottom | Full);
 
     style.Par {
-      "The first stage of the experiment involved constructing a reusable dictionary of IPA segment definitions. ";
-      "The files ";
+      `The first stage of the experiment involved constructing a reusable dictionary of IPA segment definitions. `;
+      `The files `;
       code{"IPA.nytril"};
-      " and ";
+      ` and `;
       code{"Segments.nytril"};
-      " define segment classes, with each segment represented as an instance containing its IPA symbol (e.g., ";
+      ` define segment classes, with each segment represented as an instance containing its IPA symbol (e.g., `;
       VocalSegments.nya;
-      ") and a set of phonological attributes (e.g., vowel, sibilant, fricative). ";
-      "These files were designed for reuse in future experiments and by other researchers. ";
+      `) and a set of phonological attributes (e.g., vowel, sibilant, fricative). `;
+      `These files were designed for reuse in future experiments and by other researchers. `;
     };
 
     style.Par {
-      "The next stage consisted of assembling the cognate word forms. ";
-      "These are stored as strings in nytril source files organized by concept and language. ";
-      "Each string contains UCS code points encoding the IPA symbols for its segments, which allows for consistent copying across sources. ";
-      "Dashes between IPA symbols provide an initial vertical alignment of segments. ";
-      "Syllable stress marks may appear in the strings but are ignored in the present analysis. ";
-      "Although the word files are grouped by part of speech (e.g., ";
+      `The next stage consisted of assembling the cognate word forms. `;
+      `These are stored as strings in nytril source files organized by concept and language. `;
+      `Each string contains UCS code points encoding the IPA symbols for its segments, which allows for consistent copying across sources. `;
+      `Dashes between IPA symbols provide an initial vertical alignment of segments. `;
+      `Syllable stress marks may appear in the strings but are ignored in the present analysis. `;
+      `Although the word files are grouped by part of speech (e.g., `;
       code{"Nouns.nytril"};
-      ", ";
+      `, `;
       code{"Adjectives.nytril"};
-      "), this organization is purely editorial. ";
-      "During processing, all forms are aggregated and reorganized programmatically. ";
+      `), this organization is purely editorial. `;
+      `During processing, all forms are aggregated and reorganized programmatically. `;
     };
 
     style.Par {
-      "The strings are then decoded and converted into arrays of ";
+      `The strings are then decoded and converted into arrays of `;
       code{"VocalSegment"};
-      " objects. ";
-      "Since IPA characters may consist of multiple Unicode code points and include combining diacritics, all strings are normalized to Unicode Form C (NFC) prior to comparison. ";
-      "This ensures that diacritics occupy consistent relative positions across strings. ";
-      "After parsing, each word is reconstructed from its object representation to verify fidelity to the original encoding. ";
-      "The segment objects are subsequently grouped into words and organized by concept, cognate class, and language, yielding a structured representation of the full dataset. ";
+      ` objects. `;
+      `Since IPA characters may consist of multiple Unicode code points and include combining diacritics, all strings are normalized to Unicode Form C (NFC) prior to comparison. `;
+      `This ensures that diacritics occupy consistent relative positions across strings. `;
+      `After parsing, each word is reconstructed from its object representation to verify fidelity to the original encoding. `;
+      `The segment objects are subsequently grouped into words and organized by concept, cognate class, and language, yielding a structured representation of the full dataset. `;
     };
 
     style.Par {
-      "Diagnostic tables and visualizations are then generated to inspect the data from multiple perspectives. ";
-      "These diagnostics facilitate detection of alignment errors, encoding inconsistencies, or structural anomalies. ";
-      "Once the dataset has been validated, an experiment snapshot is generated. ";
-      "This process produces a directory of nytril and JSON files that serve as input to the program ";
+      `Diagnostic tables and visualizations are then generated to inspect the data from multiple perspectives. `;
+      `These diagnostics facilitate detection of alignment errors, encoding inconsistencies, or structural anomalies. `;
+      `Once the dataset has been validated, an experiment snapshot is generated. `;
+      `This process produces a directory of nytril and JSON files that serve as input to the program `;
       code{"TongueTwister"};
       DotSpace;
     };
 
     style.Par {
       code{"TongueTwister"};
-      " performs the MCMC analysis, which may run for several days and produces tree files and associated output. ";
-      "The resulting files are then processed by ";
+      ` performs the MCMC analysis, which may run for several days and produces tree files and associated output. `;
+      `The resulting files are then processed by `;
       code{"TongueTwisterReader"};
-      ", which aggregates posterior summaries and generates formatted output files in nytril format. ";
-              "Finally, a nytril-based program reads the processed output and produces the tables, charts, and figures included in the manuscript. ";
-      "These graphical outputs are integrated with narrative text to generate the final paper and presentation materials. ";
+      `, which aggregates posterior summaries and generates formatted output files in nytril format. `;
+              `Finally, a nytril-based program reads the processed output and produces the tables, charts, and figures included in the manuscript. `;
+      `These graphical outputs are integrated with narrative text to generate the final paper and presentation materials. `;
       style.FigureReference(Figures.Workflow);
-      " provides a schematic overview of the workflow. ";
+      ` provides a schematic overview of the workflow. `;
     };
   };
 }
@@ -2564,53 +2564,53 @@ readonly QRatesMatrixFigure Figures.QRatesMatrix = new(MainQRates);
 
 class RateMatrixSection: Content {
   Constructor {
-    super.Constructor("Rate Matrix Discussion");
+    super.Constructor(`Rate Matrix Discussion`);
   }
 
   override GetBody(ContentStyle style) = Block {
     style.Par {
-      "Our model describes how the segments evolve along the branches of the tree. We have three events that can occur to change a word: an insertion of a single segment, a deletion of a single segment, and a substitution of a segment.";
+      `Our model describes how the segments evolve along the branches of the tree. We have three events that can occur to change a word: an insertion of a single segment, a deletion of a single segment, and a substitution of a segment.`;
     };
 
     style.Par {
-      "A substitution is the replacement of one segment by another. We model substitutions as occurring according to a continuous-time Markov model. Such a model can be understood if you know two things: the possible states and the rate of change between all pairs of states. For our work, the states are the "; MainResults.Data.UniqueSegments.Length; " possible segments. The rates of change between all pairs of states are contained in a rate matrix, which we denote "; RateMatrix; DotSpace;
+      `A substitution is the replacement of one segment by another. We model substitutions as occurring according to a continuous-time Markov model. Such a model can be understood if you know two things: the possible states and the rate of change between all pairs of states. For our work, the states are the `; MainResults.Data.UniqueSegments.Length; ` possible segments. The rates of change between all pairs of states are contained in a rate matrix, which we denote `; RateMatrix; DotSpace;
     };
 
     style.Par {
-      "You can completely describe the substitution process if you have "; RateMatrix; DotSpace; "We use "; RateMatrix; " to calculate transition probabilities (by exponentiating the product of the rate matrix and the branch length) and also to get the stationary frequencies of the process (which are the probability of capturing the process in some state after infinite time has passed)."
+      `You can completely describe the substitution process if you have `; RateMatrix; DotSpace; `We use `; RateMatrix; ` to calculate transition probabilities (by exponentiating the product of the rate matrix and the branch length) and also to get the stationary frequencies of the process (which are the probability of capturing the process in some state after infinite time has passed).`
     };
 
     style.Par {
-      "Now, for understanding the rate matrix. Let’s denote "; qij; " as the rate of change from state "; sym.i; " to state "; sym.j; ". (It’s simply an element of the rate matrix, "; RateMatrix; "). This is literally the rate of change to that state when the process is in state "; sym.i; ". Comparing rates in the rate matrix can be useful. You can say things such as, “ This rate is higher than that rate. This makes sense because everyone knows that such changes occur frequently in language.” I would especially compare rates in a single row. Does it make sense to see, for example, that when changes occur, they are more likely to be to other states in the same class? Does it make sense that when we have a change and a segment is in the green class that it is more likely to be to a segment in the dark gray and brown classes? That’s how I read ";
+      `Now, for understanding the rate matrix. Let’s denote `; qij; ` as the rate of change from state `; sym.i; ` to state `; sym.j; `. (It’s simply an element of the rate matrix, `; RateMatrix; `). This is literally the rate of change to that state when the process is in state `; sym.i; `. Comparing rates in the rate matrix can be useful. You can say things such as, “ This rate is higher than that rate. This makes sense because everyone knows that such changes occur frequently in language.” I would especially compare rates in a single row. Does it make sense to see, for example, that when changes occur, they are more likely to be to other states in the same class? Does it make sense that when we have a change and a segment is in the green class that it is more likely to be to a segment in the dark gray and brown classes? That’s how I read `;
       style.FigureReference(Figures.QRatesMatrix); DotSpace;
     };
 
     style.AddFigure(Figures.QRatesMatrix, Bottom | Full);
 
     style.Par {
-      "That said, I think the diagonals are quite interesting because they give you an idea of the relative volatility of the segments. The diagonals are simply the negative of the sum of the off-diagonal components of the row:"
+      `That said, I think the diagonals are quite interesting because they give you an idea of the relative volatility of the segments. The diagonals are simply the negative of the sum of the off-diagonal components of the row:`
     };
 
     style.AlignEquation(Equations.OffDiagonalComponents);
 
     style.Par {
-      "where "; sym.j; " is iterated over all states (for "; sym.i; Tex.neq; sym.j; "). What does this mean? Let’s consider two segments one of which has a diagonal value of –1.0 and the other that has a value of –2.0. The rate of change for the first, then, is 1.0 and the second is 2.0. This means that the second segment is in a sense more volatile than the first. When we are in the second segment, we move to another state at a rate 2.0 which is twice the rate of the first segment."
+      `where `; sym.j; ` is iterated over all states (for `; sym.i; Tex.neq; sym.j; `). What does this mean? Let’s consider two segments one of which has a diagonal value of –1.0 and the other that has a value of –2.0. The rate of change for the first, then, is 1.0 and the second is 2.0. This means that the second segment is in a sense more volatile than the first. When we are in the second segment, we move to another state at a rate 2.0 which is twice the rate of the first segment.`
     };
 
     style.Par {
-      "What should you look for here with respect to the linguistic data? Well, I don’t know. I’m hoping that, with this interpretation under his belt, David will see patterns that make sense. Are certain segments known to be more volatile in language? Are others known to be more conservative? Does this background knowledge in the field match up with the rates we are getting (the diagonal values)?"
+      `What should you look for here with respect to the linguistic data? Well, I don’t know. I’m hoping that, with this interpretation under his belt, David will see patterns that make sense. Are certain segments known to be more volatile in language? Are others known to be more conservative? Does this background knowledge in the field match up with the rates we are getting (the diagonal values)?`
     };
 
     style.Par {
-      "The other graphs show the average rates. The average rates can be calculated from the rate matrix, "; RateMatrix; ". To distinguish the average rate matrix from the rate matrix, "; RateMatrix; ", I will denote it "; AverageMatrix; ". The "; sym.ij sup "th"; " element of this average rate matrix is calculated as "; AverageRateElement; ". In words, the average rate of change from state "; sym.i; " to state "; sym.j; " is equal to the probability of starting in state "; sym.i; " and then moving to state "; sym.j; "."
+      `The other graphs show the average rates. The average rates can be calculated from the rate matrix, `; RateMatrix; `. To distinguish the average rate matrix from the rate matrix, `; RateMatrix; `, I will denote it `; AverageMatrix; `. The `; sym.ij sup "th"; ` element of this average rate matrix is calculated as `; AverageRateElement; `. In words, the average rate of change from state `; sym.i; ` to state `; sym.j; ` is equal to the probability of starting in state `; sym.i; ` and then moving to state `; sym.j; `.`
     };
 
     style.Par {
-      "What do the average rates tell us? I think the interpretation is a little more confusing, but still well defined. We are looking at averages now, over all the characters and taking into account their frequencies. A segment that is frequent in the data set will have a boost, here, because "; Probability sub sym.i; " will be higher."
+      `What do the average rates tell us? I think the interpretation is a little more confusing, but still well defined. We are looking at averages now, over all the characters and taking into account their frequencies. A segment that is frequent in the data set will have a boost, here, because `; Probability sub sym.i; ` will be higher.`
     };
 
     style.Par {
-      "Perhaps the best way to think of this is as follows: "; AverageMatrix; " tells you the average rates and takes into account the probability of starting in state "; sym.i; DotSpace; RateMatrix; ", by contrast, assumes you are already in state "; sym.i; " and tells you how rapidly you move to various states (from "; sym.i; " to the other possible states). I believe for our purposes, you should concentrate on "; RateMatrix; DotSpace;
+      `Perhaps the best way to think of this is as follows: `; AverageMatrix; ` tells you the average rates and takes into account the probability of starting in state `; sym.i; DotSpace; RateMatrix; `, by contrast, assumes you are already in state `; sym.i; ` and tells you how rapidly you move to various states (from `; sym.i; ` to the other possible states). I believe for our purposes, you should concentrate on `; RateMatrix; DotSpace;
     };
   };
 }
