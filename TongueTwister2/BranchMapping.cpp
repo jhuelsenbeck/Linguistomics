@@ -1,6 +1,7 @@
 #include <cmath>
 #include <cstdint>
 #include <iostream>
+#include <map>
 #include <set>
 #include "BranchMapping.hpp"
 #include "Msg.hpp"
@@ -29,33 +30,44 @@ void BranchMapping::buildMapping(Tree* fullTree, Tree* subTree) {
     const std::vector<Node*>& subPostOrder = subTree->getPostOrder();
     Node* fullRoot = fullTree->getRoot();
     Node* subRoot = subTree->getRoot();
-    if (fullTree->getNumTaxa() > 64)
-        Msg::error("The branch mapping handles at most 64 taxa");
+    // A set of taxa is a mask of leaf indices of the full tree, in as many
+    // 64-bit words as the number of taxa needs.
+    typedef std::vector<uint64_t> TaxonSet;
+    const size_t numWords = (fullTree->getNumTaxa() + 63) / 64;
+    auto leafSet = [numWords](int index) {
+        TaxonSet m(numWords, 0);
+        m[(size_t)index / 64] = ((uint64_t)1 << ((size_t)index % 64));
+        return m;
+    };
+    auto addTo = [numWords](TaxonSet& m, const TaxonSet& x) {
+        for (size_t w=0; w<numWords; w++)
+            m[w] |= x[w];
+    };
     
     // the taxa of the subtree, and the taxa below each of its nodes, as
     // sets of leaf indices of the full tree
-    uint64_t subTaxa = 0;
-    std::unordered_map<Node*, uint64_t> below;
+    TaxonSet subTaxa(numWords, 0);
+    std::unordered_map<Node*, TaxonSet> below;
     for (Node* p : subPostOrder)
         {
-        uint64_t m = 0;
+        TaxonSet m(numWords, 0);
         if (p->getIsLeaf() == true)
             {
             Node* fullLeaf = fullTree->getLeafNamed(p->getName());
             if (fullLeaf == nullptr)
                 Msg::error("Could not find a taxon of the subtree in the full tree in BranchMapping::buildMapping");
-            m = ((uint64_t)1 << fullLeaf->getIndex());
-            subTaxa |= m;
+            m = leafSet(fullLeaf->getIndex());
+            addTo(subTaxa, m);
             }
         for (size_t i=0; i<p->numDescendants(); i++)
-            m |= below[p->getDescendant(i)];
+            addTo(m, below[p->getDescendant(i)]);
         below[p] = m;
         }
-    uint64_t subRootTaxon = ((uint64_t)1 << fullTree->getLeafNamed(subRoot->getName())->getIndex());
+    const TaxonSet subRootTaxon = leafSet(fullTree->getLeafNamed(subRoot->getName())->getIndex());
     
     // every branch of the subtree, by the set of taxa below it; the root
     // of the subtree is never in that set
-    std::unordered_map<uint64_t, int> subBranch;
+    std::map<TaxonSet, int> subBranch;
     for (Node* p : subPostOrder)
         {
         if (p == subRoot)
@@ -68,21 +80,35 @@ void BranchMapping::buildMapping(Tree* fullTree, Tree* subTree) {
     below.clear();
     for (Node* p : fullPostOrder)
         {
-        uint64_t m = 0;
+        TaxonSet m(numWords, 0);
         if (p->getIsLeaf() == true)
-            m = ((uint64_t)1 << p->getIndex());
+            m = leafSet(p->getIndex());
         for (size_t i=0; i<p->numDescendants(); i++)
-            m |= below[p->getDescendant(i)];
+            addTo(m, below[p->getDescendant(i)]);
         below[p] = m;
         if (p == fullRoot)
             continue;
             
-        uint64_t side = m & subTaxa;
-        if (side == 0 || side == subTaxa)
+        TaxonSet side(numWords, 0);
+        bool isEmpty = true, isAll = true, hasSubRoot = false;
+        for (size_t w=0; w<numWords; w++)
+            {
+            side[w] = m[w] & subTaxa[w];
+            if (side[w] != 0)
+                isEmpty = false;
+            if (side[w] != subTaxa[w])
+                isAll = false;
+            if ((side[w] & subRootTaxon[w]) != 0)
+                hasSubRoot = true;
+            }
+        if (isEmpty == true || isAll == true)
             continue;                                   // not a branch of the subtree
-        if ((side & subRootTaxon) != 0)
-            side = subTaxa & ~side;                     // name the branch by the side without the subtree's root
-        std::unordered_map<uint64_t, int>::iterator it = subBranch.find(side);
+        if (hasSubRoot == true)
+            {
+            for (size_t w=0; w<numWords; w++)
+                side[w] = subTaxa[w] & ~side[w];        // name the branch by the side without the subtree's root
+            }
+        std::map<TaxonSet, int>::iterator it = subBranch.find(side);
         if (it == subBranch.end())
             Msg::error("Could not find the subtree branch for a branch of the full tree in BranchMapping::buildMapping");
         fullToSubBranch[p->getOffset()] = it->second;

@@ -108,17 +108,18 @@ size_t ParameterTree::getNumTaxa(void) {
     return fullTree.trees[0]->getNumTaxa();
 }
 
-Tree* ParameterTree::getTree(unsigned& mask) {
+/* The taxa of a mask as a string of 0 and 1, the first taxon first. */
+static std::string maskString(const TaxonMask& mask) {
 
-    std::unordered_map<unsigned,TreePair>::iterator it = subTrees.find(mask);
-    if (it != subTrees.end())
-        return it->second.trees[0];
-    return nullptr;
+    std::string str = "";
+    for (size_t i=0; i<mask.size(); i++)
+        str += (mask.isSet(i) == true) ? "1" : "0";
+    return str;
 }
 
-Tree* ParameterTree::getTree(const unsigned& mask) {
+Tree* ParameterTree::getTree(const TaxonMask& mask) {
 
-    std::unordered_map<unsigned,TreePair>::iterator it = subTrees.find(mask);
+    std::unordered_map<TaxonMask,TreePair,TaxonMaskHash>::iterator it = subTrees.find(mask);
     if (it != subTrees.end())
         return it->second.trees[0];
     return nullptr;
@@ -132,7 +133,7 @@ void ParameterTree::getTrees(std::vector<Tree*>& allTrees) {
         allTrees[i++] = key.second.trees[0];
 }
 
-void ParameterTree::initialize(const std::set<unsigned>& uniqueTaxonCombinations) {
+void ParameterTree::initialize(const std::set<TaxonMask,TaxonMaskLess>& uniqueTaxonCombinations) {
 
     // check that the necessary keys are in the JSON object
     JsonData& jd = JsonData::jsonInstance();
@@ -156,7 +157,7 @@ void ParameterTree::initialize(const std::set<unsigned>& uniqueTaxonCombinations
     fullTree.trees[1] = new Tree(*fullTree.trees[0]);
     
     // instantiate the subtrees
-    for (const unsigned& bs : uniqueTaxonCombinations)
+    for (const TaxonMask& bs : uniqueTaxonCombinations)
         {
         Tree* st0 = new Tree(*fullTree.trees[0]);
         makeSubtree(*st0, bs);
@@ -213,7 +214,7 @@ void ParameterTree::keep(void) {
         // copy subtree branch lengths
         for (auto& [mask, treePair] : subTrees)
             {
-            std::unordered_map<unsigned, BranchMapping>::iterator it = branchMappings.find(mask);
+            std::unordered_map<TaxonMask,BranchMapping,TaxonMaskHash>::iterator it = branchMappings.find(mask);
             if (it != branchMappings.end())
                 it->second.copyBranchLengths(treePair.trees[0], treePair.trees[1]);
             }
@@ -243,13 +244,13 @@ double ParameterTree::lnPriorProbability(void) {
    tree (see Tree.hpp). Taxa that are not in the mask are removed, and an
    interior node left with one descendant is taken out, its branch added
    to the branch of that descendant. */
-void ParameterTree::makeSubtree(Tree& t, const unsigned& taxonMask) {
+void ParameterTree::makeSubtree(Tree& t, const TaxonMask& taxonMask) {
 
     // 0. root the tree at the first taxon of the subtree
     Node* firstLeaf = nullptr;
     for (size_t i=0; i<canonicalTaxonList.size(); i++)
         {
-        if (BitMask::isSet(taxonMask, i) == true)
+        if (taxonMask.isSet(i) == true)
             {
             firstLeaf = t.getLeafIndexed(i);
             break;
@@ -265,7 +266,7 @@ void ParameterTree::makeSubtree(Tree& t, const unsigned& taxonMask) {
     std::map<int,int> tipMap;
     for (size_t i=0, k=0; i<canonicalTaxonList.size(); i++)
         {
-        if (BitMask::isSet(taxonMask, i) == true)
+        if (taxonMask.isSet(i) == true)
             {
             Node* p = t.getLeafIndexed(i);
             if (p == nullptr)
@@ -323,7 +324,7 @@ void ParameterTree::makeSubtree(Tree& t, const unsigned& taxonMask) {
     const std::vector<Node*>& dpseq2 = t.getPostOrder();
             
     // 5. reindex nodes
-    int intIdx = static_cast<int>(BitMask::numSet(taxonMask, canonicalTaxonList.size()));
+    int intIdx = static_cast<int>(taxonMask.getNumberSetBits());
     for (Node* p : dpseq2)
         {
         if (p->getIsLeaf() == true)
@@ -346,7 +347,7 @@ void ParameterTree::makeSubtree(Tree& t, const unsigned& taxonMask) {
         if (p->getIsLeaf() == true)
             t.numTaxa++;
         }
-    if (t.numTaxa != BitMask::numSet(taxonMask, canonicalTaxonList.size()))
+    if (t.numTaxa != taxonMask.getNumberSetBits())
         Msg::error("Inconsistency between the number of tips and number of set bits when pruning taxa");
 }
 
@@ -355,9 +356,9 @@ void ParameterTree::print(void) {
     std::cout << "   Canonical tree" << std::endl;
     fullTree.trees[0]->print();
     int i = 0;
-    for (auto [key,val] : subTrees)
+    for (auto& [key,val] : subTrees)
         {
-        std::cout << "   Subtree " << ++i << ": " << BitMask::unsignedString(key, getNumTaxa()) << std::endl;
+        std::cout << "   Subtree " << ++i << ": " << maskString(key) << std::endl;
         val.trees[0]->print();
         }
 }
@@ -388,7 +389,7 @@ void ParameterTree::restore(void) {
         // restore subtree branch lengths
         for (auto& [mask, treePair] : subTrees)
             {
-            std::unordered_map<unsigned, BranchMapping>::iterator it = branchMappings.find(mask);
+            std::unordered_map<TaxonMask,BranchMapping,TaxonMaskHash>::iterator it = branchMappings.find(mask);
             if (it != branchMappings.end())
                 it->second.copyBranchLengths(treePair.trees[1], treePair.trees[0]);
             }
@@ -451,7 +452,7 @@ void ParameterTree::setBranchLength(Node* p, double v) {
     // propagate to all subtrees (trees[0] only)
     for (auto& [mask, treePair] : subTrees)
         {
-        std::unordered_map<unsigned, BranchMapping>::iterator it = branchMappings.find(mask);
+        std::unordered_map<TaxonMask,BranchMapping,TaxonMaskHash>::iterator it = branchMappings.find(mask);
         if (it != branchMappings.end())
             it->second.propagateChange(p, delta, treePair.trees[0]);
         }

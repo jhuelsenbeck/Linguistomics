@@ -3,6 +3,7 @@
 
 #include <vector>
 #include "Update.hpp"
+#include "TaxonMask.hpp"
 class Model;
 class ParameterAlignment;
 class ParameterFrequencies;
@@ -114,7 +115,7 @@ class UpdateAlignment : public Update {
         int                             numStates;           // alphabet size (e.g. 4 for DNA)
         int                             gapCode;             // integer code for the gap character (= numStates)
         int                             maxLength;           // maximum number of alignment columns
-        unsigned                        taxonMask;           // bitmask identifying which taxa this alignment covers
+        TaxonMask                       taxonMask;           // bitmask identifying which taxa this alignment covers
 };
 
 #endif 

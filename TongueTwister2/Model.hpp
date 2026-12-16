@@ -3,8 +3,9 @@
 
 #include <set>
 #include <vector>
+#include "TaxonMask.hpp"
 #include "UserSettings.hpp"
-class LikelihoodCalculator;
+class LikelihoodTask;
 class Parameter;
 class Partition;
 class RandomVariable;
@@ -25,7 +26,7 @@ class Model {
         template<typename T> T*                 findParameter(void);
         template<typename T> bool               isType(Parameter* parm);
         void                                    sampleHistories(long generation, std::string& baseOutputFileName);
-        const std::vector<LikelihoodCalculator*>&   getCalculators(void) const { return calculators; }
+        const std::vector<LikelihoodTask*>&   getCalculators(void) const { return calculators; }
         size_t                                  getNumCalculators(void) const { return calculators.size(); }
         const std::vector<TKF91StochasticMapping*>& getMappers(void) const { return mappers; }
         size_t                                  getNumStates(void) { return numStates; }
@@ -36,7 +37,7 @@ class Model {
         double                                  lnPrior(void);
         void                                    markCognateDirty(size_t cognateIdx);                // mark a specific cognate as needing recalculation
         void                                    markAllCognatesDirty(void);                         // mark all cognates as needing recalculation
-        size_t                                  getCognateIndex(LikelihoodCalculator* calc) const;  // get the index of a cognate by its LikelihoodCalculator pointer
+        size_t                                  getCognateIndex(LikelihoodTask* calc) const;  // get the index of a cognate by its calculator
         void                                    initializeLikelihoodCache(void);                    // initialize the likelihood cache
         void                                    keepLikelihoodCache(void);                          // MCMC state management for likelihood cache
         void                                    restoreLikelihoodCache(void);
@@ -44,6 +45,9 @@ class Model {
         size_t                                  getNumDirtyCognates(void) const;                    // get count of dirty cognates (for diagnostics)
         
     private:
+                                                // the rate of the exponential prior of the insertion rate under the
+                                                // Poisson Indel Process (a mean of 5 insertions for each unit of tree length)
+        static constexpr double                 pipInsertionLambda = 0.2;
         bool                                    alignmentsAreConsistent(std::vector<class ParameterAlignment*>& alns);
         bool                                    initializeAlignments(void);
         bool                                    initializeCalculators(void);
@@ -60,9 +64,9 @@ class Model {
         TransitionProbabilities*                tiProbs;
         size_t                                  numStates;
         std::vector<Parameter*>                 parameters;
-        std::vector<LikelihoodCalculator*>      calculators;
+        std::vector<LikelihoodTask*>      calculators;
         std::vector<TKF91StochasticMapping*>    mappers;
-        std::set<unsigned>                      uniqueTaxonCombinations;
+        std::set<TaxonMask,TaxonMaskLess>       uniqueTaxonCombinations;
         
                                                 // current state: cached log-likelihoods (the accepted/known-good values)
         std::vector<double>                     cachedLnL;          // one entry per cognate
@@ -75,7 +79,7 @@ class Model {
         double                                  proposedTotalLnL;   // proposed new total
         bool                                    cacheInitialized;   // flag to track if cache is initialized
         std::vector<size_t>                     dirtyIndices;       // temporary storage for dirty calculator 
-        std::vector<LikelihoodCalculator*>      dirtyCalcs;         // indices (avoid repeated allocation)
+        std::vector<LikelihoodTask*>      dirtyCalcs;         // indices (avoid repeated allocation)
 };
 
 

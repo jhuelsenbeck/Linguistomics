@@ -120,6 +120,7 @@ CORE_SRCS = \
     ParameterIndelRates.cpp \
     ParameterTree.cpp \
     Partition.cpp \
+    PIPLikelihood.cpp \
     Probability.cpp \
     RandomVariable.cpp \
     RateMatrix.cpp \
@@ -235,6 +236,7 @@ MathCache.o: MathCache.cpp MathCache.hpp Container.hpp
 # Files that depend on MathCache.hpp
 LikelihoodCalculator.o: LikelihoodCalculator.cpp LikelihoodCalculator.hpp MathCache.hpp TKF91Chain.hpp
 TKF91Chain.o: TKF91Chain.cpp TKF91Chain.hpp TKF91BranchFactors.hpp
+PIPLikelihood.o: PIPLikelihood.cpp PIPLikelihood.hpp TKF91Chain.hpp Threads.hpp
 RateMatrix.o: RateMatrix.cpp RateMatrix.hpp
 TKF91StochasticMapping.o: TKF91StochasticMapping.cpp TKF91StochasticMapping.hpp TKF91Chain.hpp
 TransitionProbabilities.o: TransitionProbabilities.cpp TransitionProbabilities.hpp ParameterGammaShape.hpp
@@ -293,13 +295,26 @@ test: $(TEST_TARGET)
 	./$(TEST_TARGET) families
 	./$(TEST_TARGET) histories   Tests/toy4.json
 	./$(TEST_TARGET) histories   Tests/toy4.json Tests/toy4_gamma_reference.txt
+	./$(TEST_TARGET) pip         Tests/toy3.json Tests/toy3_pip_reference.txt
+	./$(TEST_TARGET) pip         Tests/toy4.json Tests/toy4_pip_reference.txt
+	./$(TEST_TARGET) pip         Tests/toy3.json Tests/toy3_pip_gamma_reference.txt
+	./$(TEST_TARGET) pip         Tests/toy4.json Tests/toy4_pip_gamma_reference.txt
+	./$(TEST_TARGET) likelihood  Tests/toy3.json Tests/toy3_pip_reference.txt
+	./$(TEST_TARGET) subtrees    Tests/toy4.json Tests/toy4_pip_reference.txt
+	./$(TEST_TARGET) alignment   Tests/toy3.json Tests/toy3_pip_reference.txt
+	./$(TEST_TARGET) indelrates  Tests/toy3.json Tests/toy3_pip_reference.txt
+	./$(TEST_TARGET) likelihood  Tests/toy3.json Tests/toy3_pip_gamma_reference.txt
+	./$(TEST_TARGET) subtrees    Tests/toy4.json Tests/toy4_pip_gamma_reference.txt
+	./$(TEST_TARGET) alignment   Tests/toy3.json Tests/toy3_pip_gamma_reference.txt
+	./$(TEST_TARGET) columns     Tests/pip_sim4.json Tests/toy3_pip_reference.txt
+	./$(TEST_TARGET) rates       Tests/pip_posterior.json Tests/toy3_pip_reference.txt
 	@echo "All tests passed"
 
 # the test program is every object file of the program except main.o
 $(TEST_TARGET): $(filter-out main.o,$(OBJS)) $(TEST_OBJ)
 	$(CXX) $(CXXFLAGS) -o $@ $^ $(LDFLAGS)
 
-$(TEST_OBJ): Tests/tests.cpp TKF91BranchFactors.hpp
+$(TEST_OBJ): Tests/tests.cpp TKF91BranchFactors.hpp PIPLikelihood.hpp
 	$(CXX) $(CXXFLAGS) -I. -c $< -o $@
 
 # =============================================================================

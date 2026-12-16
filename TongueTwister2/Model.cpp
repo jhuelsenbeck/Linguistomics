@@ -13,6 +13,7 @@
 #include "ParameterGammaShape.hpp"
 #include "ParameterIndelRates.hpp"
 #include "ParameterTree.hpp"
+#include "PIPLikelihood.hpp"
 #include "Partition.hpp"
 #include "RandomVariable.hpp"
 #include "RateMatrix.hpp"
@@ -21,6 +22,7 @@
 #include "TKF91StochasticMapping.hpp"
 #include "TransitionProbabilitiesCpu.hpp"
 #include "TransitionProbabilitiesGpu.hpp"
+#include "UserSettings.hpp"
 
 
 
@@ -112,7 +114,7 @@ bool Model::alignmentsAreConsistent(std::vector<ParameterAlignment*>& alignments
     return true;
 }
 
-size_t Model::getCognateIndex(LikelihoodCalculator* calc) const {
+size_t Model::getCognateIndex(LikelihoodTask* calc) const {
 
     for (size_t i = 0; i < calculators.size(); i++)
         {
@@ -165,8 +167,9 @@ bool Model::initializeAlignments(void) {
 
     // read the taxon names
     std::vector<std::string> canonicalTaxonList = jd.getValue<std::vector<std::string>>("Taxa");
-    if (canonicalTaxonList.size() > sizeof(unsigned)*8) // cannot represent taxon composition using unsigned
-        Msg::error("This program only allows for the analysis of up to " + std::to_string(sizeof(unsigned)*8) + " taxa");
+    // (The taxa of a word are a TaxonMask, which holds any number of taxa. The TKF91
+    // calculator handles words of up to 32 taxa and says so itself; the calculator of
+    // the Poisson Indel Process has no limit.)
 
     // read the individual cognates
     nlohmann::json jWords = *jd.getJsonPointer("Words");
@@ -193,8 +196,8 @@ bool Model::initializeAlignments(void) {
     // find the unique taxon combinations
     for (ParameterAlignment* p : alignments)
         {
-        const unsigned& mask = p->getTaxonMask();
-        std::set<unsigned>::iterator it = uniqueTaxonCombinations.find(mask);
+        const TaxonMask& mask = p->getTaxonMask();
+        std::set<TaxonMask,TaxonMaskLess>::iterator it = uniqueTaxonCombinations.find(mask);
         if (it == uniqueTaxonCombinations.end())
             uniqueTaxonCombinations.insert(mask);
         }
@@ -266,17 +269,26 @@ bool Model::initializeCalculators(void) {
      // find the equilibirum frequencies
     ParameterFrequencies* f = findParameter<ParameterFrequencies>();
        
-    // assign a likelihood calculator to each alignment
+    // assign a likelihood calculator to each alignment: of TKF91, or of the Poisson Indel Process
+    const bool usePIP = UserSettings::userSettings().getUsePIP();
+    if (usePIP == true && UserSettings::userSettings().getMappingFrequency() != 0)
+        std::cout << "   * Histories are not sampled under the Poisson Indel Process: the mapping frequency is ignored" << std::endl;
     size_t cognateIdx = 0;
     for (size_t i=0; i<parameters.size(); i++)
         {
         if (isType<ParameterAlignment>(parameters[i]))
             {
             ParameterAlignment* aln = dynamic_cast<ParameterAlignment*>(parameters[i]);
-            LikelihoodCalculator* calc = new LikelihoodCalculator(tiProbs, aln, t, r, f);
-            TKF91StochasticMapping* mapper = new TKF91StochasticMapping(tiProbs, aln, t, r, f, rateMatrix, modelType, rng);
-            calculators.push_back(calc);
-            mappers.push_back(mapper);
+            if (usePIP == true)
+                {
+                // (there is no stochastic mapper for the Poisson Indel Process yet)
+                calculators.push_back(new PIPLikelihood(tiProbs, aln, t, r, f));
+                }
+            else
+                {
+                calculators.push_back(new LikelihoodCalculator(tiProbs, aln, t, r, f));
+                mappers.push_back(new TKF91StochasticMapping(tiProbs, aln, t, r, f, rateMatrix, modelType, rng));
+                }
             
             // store the cognate index in the alignment parameter for quick lookup
             aln->setCognateIndex(cognateIdx);
@@ -289,7 +301,15 @@ bool Model::initializeCalculators(void) {
 
 bool Model::initializeIndelRates(void) {
 
-    ParameterIndelRates* rates = new ParameterIndelRates(this, rng, "Insertion/Deletion rates", 2.0, 2.0);
+    // Under TKF91 the insertion rate is for each character and is less than the
+    // deletion rate. Under the Poisson Indel Process it is for the sequence as a
+    // whole, whatever its length (the mean length is lambda/mu), so it is larger
+    // and has a prior of its own; the two rates are not ordered.
+    ParameterIndelRates* rates = nullptr;
+    if (UserSettings::userSettings().getUsePIP() == true)
+        rates = new ParameterIndelRates(this, rng, "Insertion/Deletion rates", pipInsertionLambda, 2.0, false);
+    else
+        rates = new ParameterIndelRates(this, rng, "Insertion/Deletion rates", 2.0, 2.0);
     parameters.push_back(rates);
     return true;
 }
@@ -492,7 +512,7 @@ double Model::lnLikelihood(void) {
     if (!cacheInitialized)
         {
         // first call: compute all likelihoods and populate cache
-        for (LikelihoodCalculator* like : calculators)
+        for (LikelihoodTask* like : calculators)
             pool->pushTask(like);
         pool->wait();
         
@@ -530,7 +550,7 @@ double Model::lnLikelihood(void) {
         return cachedTotalLnL;
     
     // push only dirty calculators to thread pool
-    for (LikelihoodCalculator* calc : dirtyCalcs)
+    for (LikelihoodTask* calc : dirtyCalcs)
         pool->pushTask(calc);
     pool->wait();
     
@@ -557,12 +577,12 @@ double Model::lnLikelihood(void) {
 double Model::lnLikelihood(void) {
 
     // Bypass caching - compute everything every time
-    for (LikelihoodCalculator* like : calculators)
+    for (LikelihoodTask* like : calculators)
         pool->pushTask(like);
     pool->wait();
     
     double lnL = 0.0;
-    for (LikelihoodCalculator* like : calculators)
+    for (LikelihoodTask* like : calculators)
         lnL += like->getResult();
     return lnL;
 }

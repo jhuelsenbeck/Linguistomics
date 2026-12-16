@@ -47,6 +47,9 @@ class UserSettings {
         bool                    getEstimateTopology(void) { return estimateTopology; }
         bool                    getUseEigenSystem(void) { return useEigenSystem; }
         void                    setUseEigenSystem(bool tf) { useEigenSystem = tf; }
+                                // insertions and deletions by the Poisson Indel Process (PIPLikelihood) and not by TKF91
+        bool                    getUsePIP(void) { return usePIP; }
+        void                    setUsePIP(bool tf) { usePIP = tf; }
     
     private:
                                 UserSettings(void);
@@ -75,6 +78,7 @@ class UserSettings {
         bool                    useClockConstraint;
         bool                    estimateTopology;
         bool                    useEigenSystem;
+        bool                    usePIP;
         int                     firstBurnLength;
         int                     tuneLength;
         int                     burnLength;

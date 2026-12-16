@@ -290,3 +290,68 @@ likelihood carried along and the likelihood computed from nothing can
 differ by about 1e-7. A substitution matrix is stored under its branch
 length cut off at nine decimal places, so a matrix computed for a length
 that differs in the tenth place can be used again.
+
+## The Poisson Indel Process
+
+With `--indel-model pip` on the command line, or `"IndelModel": "pip"` in the
+JSON file, insertions and deletions follow the Poisson Indel Process of
+Bouchard-Cote and Jordan (2013) and not TKF91 (`tkf91`, the default). The
+likelihood of a word is then computed by `PIPLikelihood`, in time proportional
+to the number of columns times the number of nodes, and with no limit on the
+number of taxa. Under `pip`
+
+- the insertion rate is for the sequence as a whole, so it is not held below
+  the deletion rate, and its prior is an exponential distribution with rate
+  0.2 (that of the deletion rate stays 2);
+- histories are not sampled: the mapping frequency is ignored.
+
+| File | Contents |
+|---|---|
+| `pip_reference.py` | The independent Python version. It checks itself in seven ways (among them against sequences drawn from the process) and writes the four files below |
+| `toy3_pip_reference.txt`, `toy4_pip_reference.txt` | The log probability under PIP of each alignment of `toy3.json` and of each word of `toy4.json` |
+| `toy3_pip_gamma_reference.txt`, `toy4_pip_gamma_reference.txt` | The same with gamma-distributed substitution rates |
+| `pip_posterior.py` | Draws 60 short words of three taxa from the process, sums over every alignment of every word, and writes the exact posterior means and standard deviations of the two rates, with the words, to `pip_posterior.json`. It also writes `pip_sim4.json`: 200 words of four taxa, each with the alignment that was drawn |
+
+| Test | What it checks |
+|---|---|
+| `pip` | `PIPLikelihood` gives the reference value for every word, to 1e-8, and the same value when it is computed again |
+| `likelihood`, `subtrees`, `alignment` with a `_pip` reference file | The tests of TKF91, with the model made under `pip`. The alignment move visits the alignments with the frequencies the PIP likelihood gives |
+| `indelrates` with a `_pip` reference file | The window move and the draw from the prior give the means and variances of two independent exponential distributions |
+| `columns` | With the tree and the rates fixed at the simulated values, the alignment move on the words of `pip_sim4.json` visits alignments with, on average, as many columns as the alignments that were simulated |
+| `rates` | The indel-rate move and the alignment move together, with the tree fixed, on `pip_posterior.json`: the means and standard deviations of the two rates are those of the exact posterior distribution, to 0.06 standard deviations |
+
+The test `timing` is not part of `make test`. `python3 pip_timing.py <directory>`
+writes cases of 4 to 256 taxa and sequences of 4 to 64 residues, and
+
+    ./Tests/tt2tests timing <directory>/timing_t8_l8.json <directory>/timing_t8_l8_pip_reference.txt
+
+prints the time of one likelihood of a word under each model, on one thread,
+and compares the value under PIP with that of `pip_reference.py`. A fifth
+argument is the largest number of taxa for which TKF91 is timed. On the
+machine these were written on (microseconds for one likelihood):
+
+| Taxa | Columns | TKF91 | PIP |
+|---|---|---|---|
+| 4 | 10 | 5.6 | 0.8 |
+| 8 | 15 | 92 | 2.0 |
+| 16 | 23 | 13,059 | 5.7 |
+| 32 | 39 | 45,900,000 | 16 |
+| 8 | 7 | 45 | 1.2 |
+| 8 | 26 | 131 | 3.7 |
+| 8 | 48 | 269 | 6.9 |
+| 8 | 106 | 577 | 15 |
+
+| 64 | 67 | - | 42 |
+| 128 | 127 | - | 120 |
+| 256 | 249 | - | 350 |
+
+The taxa of a word were a mask of 32 bits, and the program refused more than
+32 taxa. The mask is now a `BitSet` (`TaxonMask.hpp`), and the branch mapping
+holds any number of taxa, so there is no limit under `pip`. The TKF91
+calculator still handles words of at most 32 taxa and says so. For 32 taxa or
+fewer the trees of the words are made and visited in the order they were, and
+a run with a given seed writes what it wrote before.
+
+A test is run under `pip` when the name of its reference file contains `_pip`.
+`columns` and `rates` read nothing else from that file.
+

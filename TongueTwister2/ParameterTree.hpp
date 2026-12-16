@@ -8,6 +8,7 @@
 #include "BranchMapping.hpp"
 #include "json.hpp"
 #include "Parameter.hpp"
+#include "TaxonMask.hpp"
 class Node;
 class Tree;
 
@@ -34,10 +35,9 @@ class ParameterTree : public Parameter {
         const std::vector<std::string>&             getCanonicalTaxonList(void) const { return canonicalTaxonList; }
         double                                      getMaximumBrlen(void) { return MAX_BRLEN; }
         Tree*                                       getTree(void) { return fullTree.trees[0]; }
-        Tree*                                       getTree(unsigned& mask);
-        Tree*                                       getTree(const unsigned& mask);
+        Tree*                                       getTree(const TaxonMask& mask);
         void                                        getTrees(std::vector<Tree*>& allTrees);
-        void                                        initialize(const std::set<unsigned>& uniqueTaxonCombinations);
+        void                                        initialize(const std::set<TaxonMask,TaxonMaskLess>& uniqueTaxonCombinations);
         void                                        initializeBranchMappings(void);
         void                                        keep(void);
         double                                      lnPriorProbability(void);
@@ -48,7 +48,7 @@ class ParameterTree : public Parameter {
     
     private:
         bool                                        checkTipToTipDistances(double threshhold);
-        void                                        makeSubtree(Tree& t, const unsigned& taxonMask);
+        void                                        makeSubtree(Tree& t, const TaxonMask& taxonMask);
         void                                        rebuildSubtrees(void);
         void                                        restoreTopology(void);
         void                                        saveTopology(void);
@@ -61,8 +61,8 @@ class ParameterTree : public Parameter {
         double                                      lnProbLessMax;    // 8 bytes
         
                                                     // containers accessed during tree operations
-        std::unordered_map<unsigned,TreePair>       subTrees;
-        std::unordered_map<unsigned,BranchMapping>  branchMappings;
+        std::unordered_map<TaxonMask,TreePair,TaxonMaskHash>       subTrees;
+        std::unordered_map<TaxonMask,BranchMapping,TaxonMaskHash>  branchMappings;
         std::vector<std::string>                    canonicalTaxonList;
         
                                                     // flag checked only for LOCAL move, which is currently off

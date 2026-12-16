@@ -10,7 +10,10 @@ class ParameterIndelRates : public Parameter {
 
     public:
                     ParameterIndelRates(void) = delete;
-                    ParameterIndelRates(Model* m, RandomVariable* r, std::string n, double lamLam, double muLam);
+                    // ordered: the insertion rate is less than the deletion rate, as TKF91 needs.
+                    // Under the Poisson Indel Process the two rates are free.
+                    ParameterIndelRates(Model* m, RandomVariable* r, std::string n, double lamLam, double muLam, bool ordered = true);
+        bool        getIsOrdered(void) { return isOrdered; }
         double      getDeletionLambda(void) { return deletionLambda; }
         double      getDeletionRate(void) { return deletionRate[0]; }
         double      getInsertionLambda(void) { return insertionLambda; }
@@ -31,6 +34,7 @@ class ParameterIndelRates : public Parameter {
                     // exponential parameter values for prior calculation
         double      insertionLambda;       // 8 bytes
         double      deletionLambda;        // 8 bytes
+        bool        isOrdered;
 };
 
 #endif

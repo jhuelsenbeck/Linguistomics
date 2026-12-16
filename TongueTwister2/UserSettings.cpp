@@ -30,6 +30,7 @@ UserSettings::UserSettings(void) {
     useClockConstraint          = false;
     estimateTopology            = false;
     useEigenSystem              = true;
+    usePIP                      = false;
     firstBurnLength             = 0;
     preburninLength             = 0;
     tuneLength                  = 0;
@@ -76,6 +77,11 @@ void UserSettings::readCommandLineArguments(int argc, char* argv[]) {
         .choices("auto", "cpu-threaded", "cpu-batched", "gpu-batched")
         .help("Matrix exponential compute backend (auto/cpu-threaded/cpu-batched/gpu-batched)");
     
+    // the model of insertions and deletions
+    program.add_argument("-im", "--indel-model")
+        .default_value(std::string("tkf91"))
+        .help("Model of insertions and deletions: tkf91 (Thorne, Kishino and Felsenstein 1991) or pip (the Poisson Indel Process of Bouchard-Cote and Jordan 2013, in which the insertion rate does not depend on the length of the sequence)");
+
     // transition probabilities from the eigen system of the rate matrix
     program.add_argument("-ei", "--eigen")
         .default_value(std::string("yes"))
@@ -269,6 +275,11 @@ void UserSettings::readCommandLineArguments(int argc, char* argv[]) {
     if (eigenStr != "yes" && eigenStr != "no")
         Msg::error("Unknown option \"" + eigenStr + "\" for --eigen (yes/no)");
     useEigenSystem = (eigenStr == "yes");
+
+    std::string indelStr = program.get<std::string>("-im");
+    if (indelStr != "tkf91" && indelStr != "pip")
+        Msg::error("Unknown option \"" + indelStr + "\" for --indel-model (tkf91/pip)");
+    usePIP = (indelStr == "pip");
     
     std::string completeStr = program.get<std::string>("-c");
     useOnlyCompleteWords = (completeStr == "yes");
@@ -279,7 +290,7 @@ void UserSettings::readCommandLineArguments(int argc, char* argv[]) {
     // The options that were given on the command line. A setting in the JSON
     // file is used only if its option is not one of them, so that the order
     // is: the default, then the JSON file, then the command line.
-    static const char* const options[] = { "-m", "-ei", "-l", "-lc", "-t", "-c", "-g", "-z", "-e", "-n", "-p", "-s", "-h",
+    static const char* const options[] = { "-m", "-ei", "-im", "-l", "-lc", "-t", "-c", "-g", "-z", "-e", "-n", "-p", "-s", "-h",
                                            "-fb", "-pbl", "-tl", "-bl", "-sl" };
     givenOnCommandLine.clear();
     for (const char* option : options)
@@ -364,6 +375,18 @@ void UserSettings::readJsonSettings(void) {
             estimateTopology = false;
         else if (res == "yes")
             estimateTopology = true;
+        else
+            Msg::error("Unknown option" + res);
+        }
+
+    it = j.find("IndelModel");
+    if (it != j.end() && isGivenOnCommandLine("-im") == false)
+        {
+        std::string res = getVariable(j, "IndelModel");
+        if (res == "tkf91")
+            usePIP = false;
+        else if (res == "pip")
+            usePIP = true;
         else
             Msg::error("Unknown option" + res);
         }
@@ -515,6 +538,10 @@ void UserSettings::print(void) {
         else
             std::cout << "   * Transition probabilities                = Pade method" << std::endl;
         }
+    if (usePIP == false)
+        std::cout << "   * Insertions and deletions                = TKF91" << std::endl;
+    else
+        std::cout << "   * Insertions and deletions                = Poisson Indel Process (PIP)" << std::endl;
     if (estimateTopology == false)
         std::cout << "   * Tree topology                           = fixed (the input tree)" << std::endl;
     else

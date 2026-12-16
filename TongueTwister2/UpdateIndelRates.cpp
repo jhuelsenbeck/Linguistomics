@@ -34,6 +34,22 @@ double UpdateIndelRates::update(void) {
     double theta2 = myParm->getDeletionRate();
     double lowerLimit = 0.0;
 
+    // Rates that are not ordered (the Poisson Indel Process): each is moved in
+    // its window and reflected at zero, which is a symmetric proposal.
+    if (myParm->getIsOrdered() == false)
+        {
+        double lambdaPrime = fabs(theta1 + (rng->uniformRv() - 0.5) * window);
+        double muPrime     = fabs(theta2 + (rng->uniformRv() - 0.5) * window);
+        if (lambdaPrime <= 0.0)
+            lambdaPrime = theta1;
+        if (muPrime <= 0.0)
+            muPrime = theta2;
+        myParm->setInsertionRate(lambdaPrime);
+        myParm->setDeletionRate(muPrime);
+        setDependants();
+        return 0.0;
+        }
+
     // propose new values using rejection sampling: the proposal is uniform
     // on the part of the window that satisfies 0 < lambda < mu. The areas
     // computed below account for exactly these two constraints.
@@ -159,7 +175,7 @@ double UpdateIndelRates::updateFromPrior(void) {
     do {
         lambda = Probability::Exponential::rv(rng, insertionLambda);
         mu     = Probability::Exponential::rv(rng, deletionLambda);
-        } while(lambda >= mu);
+        } while(myParm->getIsOrdered() == true && lambda >= mu);
         
     // calculate the proposal probability
     double lnForwardProposal = myParm->lnPriorProbability(lambda, mu);

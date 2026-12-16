@@ -7,6 +7,7 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+#include "TaxonMask.hpp"
 class Alignment;
 class Node;
 class ParameterAlignment;
@@ -135,7 +136,7 @@ class TKF91Chain {
         ParameterTree*                  myTree;
         ParameterIndelRates*            myIndelRates;
         ParameterFrequencies*           myFrequencies;
-        unsigned                        taxonMask;
+        TaxonMask                       taxonMask;
 
                                         // the present tree and alignment of the word, and sizes
         Tree*                           tree;

@@ -82,8 +82,7 @@ bool ParameterAlignment::initializeFromJson(nlohmann::json jsonObj, size_t ns, s
 
     // read the json data
     size_t numChar = 0;
-    //taxonMask.resize(canonicalTaxonList.size());
-    taxonMask = 0;
+    taxonMask.resize(canonicalTaxonList.size());
     for (size_t n=0; n<numTaxa; n++)
         {
         nlohmann::json jw = jsonObj["Data"][n];
@@ -108,8 +107,7 @@ bool ParameterAlignment::initializeFromJson(nlohmann::json jsonObj, size_t ns, s
             }
         if (foundTaxon == false)
             Msg::error("Could not find taxon \"" + tName + "\" in list of canonical taxa");
-        //taxonMask.set(taxonIdx); // sets the bit at taxonIdx to be true 
-        BitMask::setBit(taxonMask, taxonIdx); // sets the bit at taxonIdx to be true 
+        taxonMask.set(taxonIdx); // sets the bit at taxonIdx to be true
         taxonNames.push_back(tName);
         
         // check that there is segment information
@@ -147,7 +145,7 @@ bool ParameterAlignment::initializeFromJson(nlohmann::json jsonObj, size_t ns, s
     bool isCompletelySampled = true;
     for (size_t i=0; i<canonicalTaxonList.size(); i++)
         {
-        if (BitMask::isSet(taxonMask, i) == false)
+        if (taxonMask.isSet(i) == false)
             isCompletelySampled = false;
         }
     if (isCompletelySampled == true)

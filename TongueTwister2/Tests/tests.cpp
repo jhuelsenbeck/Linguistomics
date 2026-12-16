@@ -159,6 +159,7 @@
    Run all of them with "make test". */
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <fstream>
 #include <iomanip>
@@ -182,6 +183,7 @@
 #include "ParameterGammaShape.hpp"
 #include "ParameterIndelRates.hpp"
 #include "ParameterTree.hpp"
+#include "PIPLikelihood.hpp"
 #include "RandomVariable.hpp"
 #include "RateMatrix.hpp"
 #include "TKF91BranchFactors.hpp"
@@ -379,6 +381,129 @@ static bool testLikelihood(Model& model, std::map<std::string,double>& ref) {
     return numCompared == ref.size() && numMissing == 0 && numCompared > 0 && maxDiff < 1.0e-8;
 }
 
+/* Test "pip": the log likelihood of every word under the Poisson Indel
+   Process (PIPLikelihood) against the values of Tests/pip_reference.py.
+   Line i of the reference file belongs to word i of the JSON file, and
+   the last thing on the line is the value. A word that lacks taxa has the
+   tree of the taxa it has. */
+static bool testPIP(Model& model, const std::string& refFileName) {
+
+    std::vector<double> ref;
+    std::ifstream ifs(refFileName);
+    std::string line;
+    while (std::getline(ifs, line))
+        {
+        if (line.empty() || line[0] == '#')
+            continue;
+        std::istringstream is(line);
+        std::string word, last;
+        while (is >> word)
+            last = word;
+        ref.push_back(std::stod(last));
+        }
+    std::vector<ParameterAlignment*> alns = alignmentParameters(model);
+    if (ref.empty() == true || ref.size() != alns.size())
+        {
+        std::cout << "   " << ref.size() << " reference values for " << alns.size() << " words" << std::endl;
+        return false;
+        }
+    ParameterTree* treeParm = model.findParameter<ParameterTree>();
+    ParameterIndelRates* indelParm = model.findParameter<ParameterIndelRates>();
+    ParameterFrequencies* freqParm = model.findParameter<ParameterFrequencies>();
+    double maxDiff = 0.0;
+    for (size_t i=0; i<alns.size(); i++)
+        {
+        PIPLikelihood calc(model.getTiProbs(), alns[i], treeParm, indelParm, freqParm);
+        calc.run();
+        maxDiff = std::max(maxDiff, std::fabs(calc.getResult() - ref[i]));
+        // the same value when it is computed again
+        const double first = calc.getResult();
+        calc.run();
+        if (calc.getResult() != first)
+            {
+            std::cout << "   word " << i << ": another value the second time" << std::endl;
+            return false;
+            }
+        }
+    std::cout << "   words compared: " << alns.size() << std::endl;
+    std::cout << "   largest difference in log likelihood: " << maxDiff << " (limit 1e-8)" << std::endl;
+    return maxDiff < 1.0e-8;
+}
+
+/* Test "timing": the time of one likelihood of a word under TKF91
+   (LikelihoodCalculator) and under the Poisson Indel Process
+   (PIPLikelihood), on one thread, for a case of pip_timing.py. The value
+   under PIP is compared with the reference file. TKF91 is left out when
+   the tree has more than 32 taxa, which it cannot hold, or when maxTaxaTKF91
+   on the command line is smaller than the number of taxa. */
+static bool testTiming(Model& model, const std::string& refFileName, size_t maxTaxaTKF91) {
+
+    std::vector<double> ref;
+    std::ifstream ifs(refFileName);
+    std::string line;
+    while (std::getline(ifs, line))
+        {
+        if (line.empty() || line[0] == '#')
+            continue;
+        std::istringstream is(line);
+        std::string word, last;
+        while (is >> word)
+            last = word;
+        ref.push_back(std::stod(last));
+        }
+    std::vector<ParameterAlignment*> alns = alignmentParameters(model);
+    if (ref.size() != alns.size() || alns.empty() == true)
+        return false;
+    ParameterTree* treeParm = model.findParameter<ParameterTree>();
+    ParameterIndelRates* indelParm = model.findParameter<ParameterIndelRates>();
+    ParameterFrequencies* freqParm = model.findParameter<ParameterFrequencies>();
+
+    typedef std::chrono::steady_clock Clock;
+    double seconds[2] = { 0.0, 0.0 };       // TKF91, PIP
+    long numRuns[2] = { 0, 0 };
+    double maxDiff = 0.0, numColumns = 0.0;
+    size_t numTaxa = 0;
+    bool finite = true;
+    for (size_t i=0; i<alns.size(); i++)
+        {
+        numTaxa = alns[i]->getAlignment()->getNumTaxa();
+        numColumns += (double)alns[i]->getAlignment()->getNumSegments();
+        LikelihoodTask* calc[2] = { nullptr, nullptr };
+        if (numTaxa <= 32 && numTaxa <= maxTaxaTKF91)
+            calc[0] = new LikelihoodCalculator(model.getTiProbs(), alns[i], treeParm, indelParm, freqParm);
+        calc[1] = new PIPLikelihood(model.getTiProbs(), alns[i], treeParm, indelParm, freqParm);
+        for (int k=0; k<2; k++)
+            {
+            if (calc[k] == nullptr)
+                continue;
+            calc[k]->run();         // (the first run makes what is kept between runs)
+            Clock::time_point start = Clock::now();
+            double elapsed = 0.0;
+            long n = 0;
+            do  {
+                calc[k]->run();
+                n++;
+                elapsed = std::chrono::duration<double>(Clock::now() - start).count();
+                } while (elapsed < 0.05 || n < 3);
+            seconds[k] += elapsed;
+            numRuns[k] += n;
+            if (calc[k]->getResult() < -1.0e99)
+                finite = false;
+            }
+        maxDiff = std::max(maxDiff, std::fabs(calc[1]->getResult() - ref[i]) / std::fabs(ref[i]));
+        delete calc[0];
+        delete calc[1];
+        }
+    std::cout << "   TIMING taxa " << numTaxa << " columns " << numColumns / alns.size();
+    if (numRuns[0] > 0)
+        std::cout << " tkf91 " << 1.0e6 * seconds[0] / numRuns[0];
+    else
+        std::cout << " tkf91 -";
+    std::cout << " pip " << 1.0e6 * seconds[1] / numRuns[1] << " (microseconds for one likelihood)" << std::endl;
+    std::cout << "   largest relative difference of the PIP log likelihood from the reference: " << maxDiff << " (limit 1e-9)" << std::endl;
+    return finite && maxDiff < 1.0e-9;
+}
+
 /* Run the alignment move on one word for numIterations iterations, with
    everything else fixed. Returns the total variation distance between the
    frequencies of the alignments visited and the exact distribution, which
@@ -480,6 +605,72 @@ static bool testAlignmentMove(Model& model, RandomVariable& rng, std::map<std::s
     return passed;
 }
 
+/* Test "columns": the words of the JSON file are alignments that were
+   simulated under the model, with the tree and the rates of the file.
+   With those held fixed, the alignment move is run on every word. The
+   alignments it visits are then draws from the same distribution, given
+   the sequences, as the alignment that was simulated, so over many words
+   the mean number of columns visited is the mean number simulated. The
+   difference is reported in units of its standard error (z). */
+static bool testColumns(Model& model, RandomVariable& rng) {
+
+    const long numIterations = 4000, burn = 1000;
+    std::vector<ParameterAlignment*> alns = alignmentParameters(model);
+    if (alns.size() < 50)
+        {
+        std::cout << "   this test needs at least 50 words" << std::endl;
+        return false;
+        }
+    double curLnL = model.lnLikelihood();
+    model.keepLikelihoodCache();
+    double sum = 0.0, sumSq = 0.0, sumTrue = 0.0, sumVisited = 0.0;
+    long numAccepted = 0;
+    for (ParameterAlignment* a : alns)
+        {
+        UpdateAlignment move(&model, &rng, a);
+        const double numTrue = (double)a->getAlignment()->getNumSegments();
+        double curLnP = model.lnPrior();
+        double visited = 0.0;
+        for (long n=0; n<numIterations; n++)
+            {
+            double lnProposalRatio = move.update();
+            model.markCognateDirty(a->getCognateIndex());
+            double newLnL = model.lnLikelihood();
+            double newLnP = model.lnPrior();
+            if (std::log(rng.uniformRv()) < (newLnL - curLnL) + (newLnP - curLnP) + lnProposalRatio)
+                {
+                curLnL = newLnL;
+                curLnP = newLnP;
+                a->keep();
+                model.keepLikelihoodCache();
+                numAccepted++;
+                }
+            else
+                {
+                a->restore();
+                model.restoreLikelihoodCache();
+                }
+            if (n >= burn)
+                visited += (double)a->getAlignment()->getNumSegments();
+            }
+        visited /= (double)(numIterations - burn);
+        const double d = visited - numTrue;
+        sum += d;
+        sumSq += d * d;
+        sumTrue += numTrue;
+        sumVisited += visited;
+        }
+    const double w = (double)alns.size();
+    const double mean = sum / w;
+    const double sd = std::sqrt((sumSq - w * mean * mean) / (w - 1.0));
+    const double z = mean / (sd / std::sqrt(w));
+    std::cout << "   words: " << alns.size() << ", " << numIterations << " iterations each, acceptance rate " << (double)numAccepted / (w * numIterations) << std::endl;
+    std::cout << "   mean number of columns simulated: " << sumTrue / w << std::endl;
+    std::cout << "   mean number of columns visited:   " << sumVisited / w << std::endl;
+    std::cout << "   difference: " << mean << ", standard error " << sd / std::sqrt(w) << ", z = " << z << " (limit 4)" << std::endl;
+    return std::fabs(z) < 4.0;
+}
+
 /* Test "branchprior": when a branch length is drawn from its prior, the
    log proposal ratio is the negative of the log prior ratio, so their sum
    is zero for every draw. */
@@ -521,6 +712,166 @@ struct Moments {
     double varMu(void)      { return sumMuSq / n - meanMu() * meanMu(); }
 };
 
+/* Test "rates": the words of the JSON file are alignments that were
+   simulated under the model, with the tree and the rates of the file.
+   With the tree held fixed, the indel-rate move and the alignment move
+   are run together, from the simulated values. The rates that are
+   sampled should be those of the simulation: each mean is to be within
+   four posterior standard deviations of it. With withBranches the
+   branch-length move is run too. */
+static bool testSimulatedRates(Model& model, RandomVariable& rng, bool withBranches) {
+
+    JsonData& jd = JsonData::jsonInstance();
+    // the exact posterior means and standard deviations, if the file has them (pip_posterior.py)
+    const bool hasExact = (jd.getJsonPointer("PosteriorLambdaMean") != nullptr);
+    // ("TestSweeps" in the file gives another length; the means of ten parts of the run are then printed)
+    const bool hasSweeps = (jd.getJsonPointer("TestSweeps") != nullptr);
+    const long numSweeps = (hasSweeps == true) ? jd.getValue<long>("TestSweeps") : ((hasExact == true) ? 30000 : 1500);
+    const long burn = numSweeps / 5;
+    const double trueLambda = jd.getValue<double>("TestLambda");
+    const double trueMu = jd.getValue<double>("TestMu");
+    std::vector<ParameterAlignment*> alns = alignmentParameters(model);
+    ParameterIndelRates* indelParm = model.findParameter<ParameterIndelRates>();
+    ParameterTree* treeParm = model.findParameter<ParameterTree>();
+    UpdateIndelRates indelMove(&model, &rng, indelParm);
+    indelMove.setUpdateTuningParameter(0, (hasExact == true) ? 0.3 : 0.1);
+    UpdateBranchLength branchMove(&model, &rng, treeParm);
+    std::vector<UpdateAlignment*> alnMoves;
+    for (ParameterAlignment* a : alns)
+        alnMoves.push_back(new UpdateAlignment(&model, &rng, a));
+
+    double curLnL = model.lnLikelihood();
+    model.keepLikelihoodCache();
+    double curLnP = model.lnPrior();
+    Moments m, part;
+    double sumLength = 0.0, sumColumns = 0.0, firstColumns = 0.0;
+    for (ParameterAlignment* a : alns)
+        firstColumns += (double)a->getAlignment()->getNumSegments();
+    long numTried[3] = {0, 0, 0}, numAccepted[3] = {0, 0, 0};
+    for (long sweep=0; sweep<numSweeps; sweep++)
+        {
+        const int numMoves = (int)alns.size() * 2 + 5 + ((withBranches == true) ? 5 : 0);
+        for (int i=0; i<numMoves; i++)
+            {
+            int kind = 0;
+            double lnProposalRatio = 0.0;
+            Parameter* parm = nullptr;
+            if (i < (int)alns.size() * 2)
+                {
+                size_t w = (size_t)(i % (int)alns.size());
+                lnProposalRatio = alnMoves[w]->update();
+                model.markCognateDirty(alns[w]->getCognateIndex());
+                parm = alns[w];
+                }
+            else if (i < (int)alns.size() * 2 + 5)
+                {
+                kind = 1;
+                lnProposalRatio = indelMove.update();
+                model.markAllCognatesDirty();
+                parm = indelParm;
+                }
+            else
+                {
+                kind = 2;
+                lnProposalRatio = branchMove.update();
+                model.getTiProbs()->updateAllBranches();
+                model.markAllCognatesDirty();
+                parm = treeParm;
+                }
+            double newLnL = model.lnLikelihood();
+            double newLnP = model.lnPrior();
+            numTried[kind]++;
+            if (std::log(rng.uniformRv()) < (newLnL - curLnL) + (newLnP - curLnP) + lnProposalRatio)
+                {
+                curLnL = newLnL;
+                curLnP = newLnP;
+                parm->keep();
+                if (kind == 2)
+                    model.getTiProbs()->keep();
+                model.keepLikelihoodCache();
+                numAccepted[kind]++;
+                }
+            else
+                {
+                parm->restore();
+                if (kind == 2)
+                    {
+                    model.getTiProbs()->updateAllBranches();
+                    model.getTiProbs()->keep();
+                    }
+                model.restoreLikelihoodCache();
+                }
+            }
+        part.add(indelParm->getInsertionRate(), indelParm->getDeletionRate());
+        if (hasSweeps == true && (sweep + 1) % (numSweeps / 10) == 0)
+            {
+            double columns = 0.0, length = 0.0;
+            for (ParameterAlignment* a : alns)
+                columns += (double)a->getAlignment()->getNumSegments();
+            Tree* t = treeParm->getTree();
+            for (Node* p : t->getPostOrder())
+                {
+                if (p != t->getRoot())
+                    length += p->getBranchLength();
+                }
+            std::cout << "   sweeps to " << sweep + 1 << ": lambda " << part.meanLambda() << ", mu " << part.meanMu() << ", columns now " << columns / alns.size()
+                      << ", tree length now " << length << ", lnL " << curLnL << std::endl;
+            part = Moments();
+            }
+        if (sweep >= burn)
+            {
+            m.add(indelParm->getInsertionRate(), indelParm->getDeletionRate());
+            double length = 0.0;
+            Tree* t = treeParm->getTree();
+            for (Node* p : t->getPostOrder())
+                {
+                if (p != t->getRoot())
+                    length += p->getBranchLength();
+                }
+            sumLength += length;
+            for (ParameterAlignment* a : alns)
+                sumColumns += (double)a->getAlignment()->getNumSegments();
+            }
+        }
+    for (UpdateAlignment* u : alnMoves)
+        delete u;
+
+    const double n = (double)(numSweeps - burn);
+    const double zLambda = (m.meanLambda() - trueLambda) / std::sqrt(m.varLambda());
+    const double zMu = (m.meanMu() - trueMu) / std::sqrt(m.varMu());
+    std::cout << "   acceptance rates: alignment " << (double)numAccepted[0] / numTried[0] << ", indel rates " << (double)numAccepted[1] / numTried[1];
+    if (withBranches == true)
+        std::cout << ", branch lengths " << (double)numAccepted[2] / numTried[2];
+    std::cout << std::endl;
+    std::cout << "   columns for each word: " << firstColumns / alns.size() << " simulated, " << sumColumns / (n * alns.size()) << " sampled" << std::endl;
+    if (withBranches == true)
+        std::cout << "   tree length sampled: " << sumLength / n << std::endl;
+    std::cout << "   lambda: " << trueLambda << " simulated, " << m.meanLambda() << " sampled, sd " << std::sqrt(m.varLambda()) << ", z = " << zLambda << std::endl;
+    std::cout << "   mu:     " << trueMu << " simulated, " << m.meanMu() << " sampled, sd " << std::sqrt(m.varMu()) << ", z = " << zMu << " (limit 4)" << std::endl;
+    if (hasExact == true && withBranches == false)
+        {
+        const double exact[4] = { jd.getValue<double>("PosteriorLambdaMean"), jd.getValue<double>("PosteriorLambdaSd"),
+                                  jd.getValue<double>("PosteriorMuMean"), jd.getValue<double>("PosteriorMuSd") };
+        const double sampled[4] = { m.meanLambda(), std::sqrt(m.varLambda()), m.meanMu(), std::sqrt(m.varMu()) };
+        const char* const what[4] = { "mean of lambda", "sd of lambda  ", "mean of mu    ", "sd of mu      " };
+        std::cout << std::fixed << std::setprecision(5);
+        std::cout << "   the posterior distribution, from every alignment of every word (pip_posterior.py):" << std::endl;
+        bool good = true;
+        for (int i=0; i<4; i++)
+            {
+            // in units of the exact standard deviation of the rate
+            const double d = (sampled[i] - exact[i]) / exact[(i / 2) * 2 + 1];
+            std::cout << "      " << what[i] << "  exact " << exact[i] << "  sampled " << sampled[i] << "  difference " << d << " sd" << std::endl;
+            if (std::fabs(d) > 0.06)
+                good = false;
+            }
+        std::cout << std::defaultfloat << std::setprecision(6);
+        std::cout << "   limit: 0.06 sd" << std::endl;
+        return good;
+        }
+    return std::fabs(zLambda) < 4.0 && std::fabs(zMu) < 4.0;
+}
+
 /* Test "indelrates": the prior on the insertion rate (lambda) and the
    deletion rate (mu) is a pair of exponentials with rates a and b,
    conditioned on lambda < mu. Then lambda is exponential with rate a+b,
@@ -535,12 +886,22 @@ static bool testIndelRates(Model& model, RandomVariable& rng) {
     const long numDraws = 2000000;
     const double limitMean = 0.01, limitVar = 0.02;
 
+    // TKF91: the two rates are ordered, lambda < mu. The Poisson Indel
+    // Process: they are free, and have their exponential distributions.
+    const bool ordered = (UserSettings::userSettings().getUsePIP() == false);
     double exactMeanLambda = 1.0 / (a + b);
     double exactVarLambda  = 1.0 / ((a + b) * (a + b));
     double exactMeanMu     = exactMeanLambda + 1.0 / b;
     double exactVarMu      = exactVarLambda + 1.0 / (b * b);
+    if (ordered == false)
+        {
+        exactMeanLambda = 1.0 / a;
+        exactVarLambda  = 1.0 / (a * a);
+        exactMeanMu     = 1.0 / b;
+        exactVarMu      = 1.0 / (b * b);
+        }
 
-    ParameterIndelRates indelParm(&model, &rng, "Test Indel Rates", a, b);
+    ParameterIndelRates indelParm(&model, &rng, "Test Indel Rates", a, b, ordered);
     UpdateIndelRates move(&model, &rng, &indelParm);
     move.setUpdateTuningParameter(0, 1.0);
 
@@ -821,11 +1182,11 @@ static bool treesAreConsistent(ParameterTree* treeParm, std::vector<ParameterAli
     const std::vector<std::string>& taxa = treeParm->getCanonicalTaxonList();
     for (ParameterAlignment* a : alns)
         {
-        unsigned mask = a->getTaxonMask();
+        const TaxonMask& mask = a->getTaxonMask();
         Tree* t = treeParm->getTree(mask);
         Node* root = t->getRoot();
         size_t first = 0;
-        while (first < taxa.size() && ((mask >> first) & 1) == 0)
+        while (first < taxa.size() && mask.isSet(first) == false)
             first++;
         ordered = true;
         smallestLeafIndex(root, ordered);
@@ -2285,6 +2646,12 @@ int main(int argc, char* argv[]) {
         return report("transition probabilities from the eigen system", testTransitionProbabilities(argv[2])) ? 0 : 1;
 
     const bool needsNoReference = (argc == 3 && (std::string(argv[1]) == "topology" || std::string(argv[1]) == "generalmodel" || std::string(argv[1]) == "histories"));
+    size_t maxTaxaTKF91 = 32;
+    if (argc == 5 && std::string(argv[1]) == "timing")
+        {
+        maxTaxaTKF91 = (size_t)std::stoul(argv[4]);
+        argc = 4;
+        }
     if (argc != 4 && needsNoReference == false)
         {
         std::cout << "usage: tt2tests <likelihood|alignment|branchprior|indelrates> toy3.json toy3_reference.txt" << std::endl;
@@ -2305,9 +2672,9 @@ int main(int argc, char* argv[]) {
     JsonData& jd = JsonData::jsonInstance();
     jd.readJsonFile(argv[2]);
     std::map<std::string,double> ref;
-    if (test != "subtrees" && test != "histories" && needsNoReference == false)
+    if (test != "subtrees" && test != "histories" && test != "pip" && test != "timing" && test != "columns" && test != "rates" && test != "ratesbranches" && needsNoReference == false)
         ref = readReference(argv[3]);
-    if (test != "subtrees" && test != "histories" && needsNoReference == false && ref.empty() == true)
+    if (test != "subtrees" && test != "histories" && test != "pip" && test != "timing" && test != "columns" && test != "rates" && test != "ratesbranches" && needsNoReference == false && ref.empty() == true)
         {
         std::cout << "Could not read reference values from \"" << argv[3] << "\"" << std::endl;
         return 1;
@@ -2322,7 +2689,14 @@ int main(int argc, char* argv[]) {
         UserSettings::userSettings().setNumRateCategories(testNumCategories);
         std::cout << "   Gamma-distributed substitution rates: alpha = " << testAlpha << ", " << testNumCategories << " categories" << std::endl;
         }
-    const std::string suffix = (withGamma == true) ? " (gamma rates)" : "";
+    std::string suffix = (withGamma == true) ? " (gamma rates)" : "";
+    // A reference file of pip_reference.py: the model is made with the Poisson
+    // Indel Process, and the tests are those of TKF91 with its values.
+    if (argc == 4 && test != "pip" && std::string(argv[3]).find("_pip") != std::string::npos)
+        {
+        UserSettings::userSettings().setUsePIP(true);
+        suffix += " (Poisson Indel Process)";
+        }
 
     // make the model and set the tree and the rates to the test values
     ThreadPool pool;
@@ -2333,10 +2707,18 @@ int main(int argc, char* argv[]) {
     std::cout << std::defaultfloat << std::setprecision(6);
 
     bool passed = false;
-    if (test == "likelihood")
+    if (test == "timing")
+        passed = report("time of one likelihood" + suffix, testTiming(model, argv[3], maxTaxaTKF91));
+    else if (test == "pip")
+        passed = report("likelihood under the Poisson Indel Process" + suffix, testPIP(model, argv[3]));
+    else if (test == "likelihood")
         passed = report("likelihood of every alignment" + suffix, testLikelihood(model, ref));
     else if (test == "alignment")
         passed = report("alignment move" + suffix, testAlignmentMove(model, rng, ref));
+    else if (test == "rates" || test == "ratesbranches")
+        passed = report("indel rates sampled from simulated alignments" + suffix, testSimulatedRates(model, rng, test == "ratesbranches"));
+    else if (test == "columns")
+        passed = report("alignment move on simulated alignments" + suffix, testColumns(model, rng));
     else if (test == "gammashape")
         passed = report("gamma shape parameter and its move", testGammaShape(model, rng));
     else if (test == "branchprior")

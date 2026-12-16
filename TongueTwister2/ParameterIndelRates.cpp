@@ -4,13 +4,13 @@
 
 
 
-ParameterIndelRates::ParameterIndelRates(Model* m, RandomVariable* r, std::string n, double lamLam, double muLam) : 
-    Parameter(m, r, n), insertionLambda(lamLam), deletionLambda(muLam) {
+ParameterIndelRates::ParameterIndelRates(Model* m, RandomVariable* r, std::string n, double lamLam, double muLam, bool ordered) : 
+    Parameter(m, r, n), insertionLambda(lamLam), deletionLambda(muLam), isOrdered(ordered) {
 
     do {
         insertionRate[0] = Probability::Exponential::rv(rng, insertionLambda);
         deletionRate[0]  = Probability::Exponential::rv(rng, deletionLambda);
-        } while(insertionRate[0] >= deletionRate[0]);
+        } while(isOrdered == true && insertionRate[0] >= deletionRate[0]);
     insertionRate[1] = insertionRate[0];
     deletionRate[1]  = deletionRate[0];
 }
@@ -28,8 +28,10 @@ double ParameterIndelRates::lnPriorProbability(void) {
 
 double ParameterIndelRates::lnPriorProbability(double lambda, double mu) {
 
-    double lnP = log(insertionLambda) - insertionLambda*lambda + log(deletionLambda) - deletionLambda*mu - 
-                 log(1.0 - deletionLambda / (insertionLambda + deletionLambda));
+    // two independent exponential distributions; if the rates are ordered, on the part where lambda < mu
+    double lnP = log(insertionLambda) - insertionLambda*lambda + log(deletionLambda) - deletionLambda*mu;
+    if (isOrdered == true)
+        lnP -= log(1.0 - deletionLambda / (insertionLambda + deletionLambda));
     return lnP;
 }
 
