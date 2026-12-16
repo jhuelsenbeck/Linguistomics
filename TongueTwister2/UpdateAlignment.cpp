@@ -713,8 +713,7 @@ std::string UpdateAlignment::getUpdateName(void) {
    This must be called at the start of each propose() in case the tree
    topology has changed since the last call. The function:
      1. Gets a fresh tree pointer for this alignment's taxon set.
-     2. Zeros out all profiles.
-     3. Lists the profile merges to make, in post-order.
+     2. Lists the profile merges to make, in post-order.
 
    A merge aligns the profiles of two nodes and puts the result in a slot.
    For an interior node the slot is the node's index, and the two profiles
@@ -728,11 +727,10 @@ void UpdateAlignment::initializeTreeStructure(void) {
     // get fresh tree pointer (in case topology changed)
     tree = treeParm->getTree(taxonMask);
     
-    // reset all profiles to zero
-    for (int i=0; i<numNodes; i++)
-        for (int j=0; j<numNodes; j++)
-            for (int k=0; k<maxLength; k++)
-                profile[i][j][k] = 0;
+    // (The profiles are not set to zero here. Every slot is written, up to
+    // the sizes in xProfile and yProfile, before it is read, and setting
+    // numNodes x numNodes x maxLength values for every proposal took most of
+    // the time of a run with many taxa.)
     
     for (int i=0; i<numNodes; i++)
         {
