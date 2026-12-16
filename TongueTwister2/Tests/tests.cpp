@@ -872,6 +872,169 @@ static bool testSimulatedRates(Model& model, RandomVariable& rng, bool withBranc
     return std::fabs(zLambda) < 4.0 && std::fabs(zMu) < 4.0;
 }
 
+static double largestDistanceDifference(ParameterTree* treeParm, std::vector<ParameterAlignment*>& alns);
+
+/* Test "branches": the branch-length move with data. The alignments and
+   the two rates are fixed at the values of the JSON file, so only the
+   branch lengths change. Some words lack a taxon: their trees have a
+   branch that is the sum of two branches of the whole tree. The means and
+   standard deviations of the branch lengths visited are compared with
+   those of the exact posterior distribution, which pip_branches.py finds
+   by summing over a grid ("PosteriorBrlenMean", "PosteriorBrlenSd"). The
+   standard error of each mean is from the means of 50 parts of the run. */
+static bool testBranches(Model& model, RandomVariable& rng) {
+
+    JsonData& jd = JsonData::jsonInstance();
+    if (jd.getJsonPointer("PosteriorBrlenMean") == nullptr || jd.getJsonPointer("PosteriorBrlenSd") == nullptr)
+        {
+        std::cout << "   this test needs the exact posterior means and standard deviations of the branch lengths" << std::endl;
+        return false;
+        }
+    const nlohmann::json exactMean = *jd.getJsonPointer("PosteriorBrlenMean");
+    const nlohmann::json exactSd = *jd.getJsonPointer("PosteriorBrlenSd");
+    const long numMoves = (jd.getJsonPointer("TestSweeps") != nullptr) ? jd.getValue<long>("TestSweeps") : 600000;
+    const long burn = numMoves / 10, numParts = 50;
+    const long partLength = (numMoves - burn) / numParts;
+
+    ParameterTree* treeParm = model.findParameter<ParameterTree>();
+    UpdateBranchLength move(&model, &rng, treeParm);
+    Tree* t = treeParm->getTree();
+    std::vector<Node*> nodes;
+    std::vector<std::string> keys;
+    for (Node* p : t->getPostOrder())
+        {
+        if (p == t->getRoot())
+            continue;
+        nodes.push_back(p);
+        keys.push_back(leafSet(p));
+        if (exactMean.contains(keys.back()) == false)
+            {
+            std::cout << "   no exact value for the branch \"" << keys.back() << "\"" << std::endl;
+            return false;
+            }
+        }
+    const size_t nb = nodes.size();
+    std::vector<ParameterAlignment*> alns = alignmentParameters(model);
+    bool good = true;
+
+    // the target itself: log likelihood plus log prior against the log density of pip_branches.py, as differences from the first set
+    if (jd.getJsonPointer("DensityCheck") != nullptr)
+        {
+        const nlohmann::json sets = *jd.getJsonPointer("DensityCheck");
+        std::vector<double> start(nb);
+        for (size_t i=0; i<nb; i++)
+            start[i] = nodes[i]->getBranchLength();
+        double first = 0.0, firstExact = 0.0, largest = 0.0;
+        for (size_t k=0; k<=sets.size(); k++)
+            {
+            for (size_t i=0; i<nb; i++)
+                treeParm->setBranchLength(nodes[i], (k < sets.size()) ? sets[k]["Brlens"][keys[i]].get<double>() : start[i]);
+            treeParm->keep();
+            model.getTiProbs()->updateAllBranches();
+            model.getTiProbs()->keep();
+            model.markAllCognatesDirty();
+            if (k == sets.size())
+                break;          // (the branch lengths are back at their starting values)
+            const double value = model.lnLikelihood() + model.lnPrior();
+            const double exact = sets[k]["LnDensity"].get<double>();
+            if (k == 0)
+                {
+                first = value;
+                firstExact = exact;
+                }
+            largest = std::max(largest, std::fabs((value - first) - (exact - firstExact)));
+            }
+        std::cout << "   log likelihood + log prior at " << sets.size() << " sets of branch lengths, against pip_branches.py: largest difference " << largest << " (limit 1e-5)" << std::endl;
+        if (!(largest < 1.0e-5))
+            good = false;
+        }
+
+    double curLnL = model.lnLikelihood();
+    model.keepLikelihoodCache();
+    double curLnP = model.lnPrior();
+    double largestDistance = 0.0;
+    std::vector<double> sum(nb, 0.0), sumSq(nb, 0.0), partSum(nb, 0.0), partMeans(nb * (size_t)numParts, 0.0);
+    long numAccepted = 0, numKept = 0;
+    for (long n=0; n<numMoves; n++)
+        {
+        double lnProposalRatio = move.update();
+        model.getTiProbs()->updateAllBranches();
+        model.markAllCognatesDirty();
+        double newLnL = model.lnLikelihood();
+        double newLnP = model.lnPrior();
+        if (std::log(rng.uniformRv()) < (newLnL - curLnL) + (newLnP - curLnP) + lnProposalRatio)
+            {
+            curLnL = newLnL;
+            curLnP = newLnP;
+            treeParm->keep();
+            model.getTiProbs()->keep();
+            model.keepLikelihoodCache();
+            numAccepted++;
+            }
+        else
+            {
+            treeParm->restore();
+            model.getTiProbs()->updateAllBranches();
+            model.getTiProbs()->keep();
+            model.restoreLikelihoodCache();
+            }
+        // the trees of the words that lack a taxon follow the whole tree, after a move kept and after a move undone
+        if (n % 500 == 0)
+            largestDistance = std::max(largestDistance, largestDistanceDifference(treeParm, alns));
+        if (n < burn || numKept >= partLength * numParts)
+            continue;
+        for (size_t i=0; i<nb; i++)
+            {
+            const double v = nodes[i]->getBranchLength();
+            sum[i] += v;
+            sumSq[i] += v * v;
+            partSum[i] += v;
+            }
+        numKept++;
+        if (numKept % partLength == 0)
+            {
+            for (size_t i=0; i<nb; i++)
+                {
+                partMeans[i * (size_t)numParts + (size_t)(numKept / partLength - 1)] = partSum[i] / (double)partLength;
+                partSum[i] = 0.0;
+                }
+            }
+        }
+
+    // the likelihood kept along the way is the likelihood of the tree as it is now
+    model.markAllCognatesDirty();
+    const double freshLnL = model.lnLikelihood();
+    if (!(std::fabs(freshLnL - curLnL) < 1.0e-6 * std::fabs(curLnL)) || !(largestDistance < 1.0e-9))
+        good = false;
+
+    std::cout << "   moves: " << numMoves << ", acceptance rate " << (double)numAccepted / (double)numMoves << std::endl;
+    std::cout << "   largest difference between a distance in the tree of a word and in the whole tree: " << largestDistance << " (limit 1e-9)" << std::endl;
+    std::cout << "   log likelihood kept " << curLnL << ", computed again " << freshLnL << std::endl;
+    std::cout << std::fixed << std::setprecision(5);
+    for (size_t i=0; i<nb; i++)
+        {
+        const double n = (double)numKept;
+        const double mean = sum[i] / n;
+        const double sd = std::sqrt((sumSq[i] - n * mean * mean) / (n - 1.0));
+        double v = 0.0;
+        for (long k=0; k<numParts; k++)
+            {
+            const double d = partMeans[i * (size_t)numParts + (size_t)k] - mean;
+            v += d * d;
+            }
+        const double se = std::sqrt(v / (double)(numParts - 1) / (double)numParts);
+        const double em = exactMean[keys[i]].get<double>(), es = exactSd[keys[i]].get<double>();
+        const double dMean = (mean - em) / es, dSd = (sd - es) / es;
+        std::cout << "   branch above " << std::setw(5) << keys[i] << ": mean exact " << em << " sampled " << mean << " (difference " << dMean << " sd, "
+                  << (mean - em) / se << " standard errors); sd exact " << es << " sampled " << sd << " (difference " << dSd << " sd)" << std::endl;
+        if (std::fabs(dMean) > 0.04 || std::fabs(dSd) > 0.04)
+            good = false;
+        }
+    std::cout << std::defaultfloat << std::setprecision(6);
+    std::cout << "   limit: 0.04 sd" << std::endl;
+    return good;
+}
+
 /* Test "indelrates": the prior on the insertion rate (lambda) and the
    deletion rate (mu) is a pair of exponentials with rates a and b,
    conditioned on lambda < mu. Then lambda is exponential with rate a+b,
@@ -2323,7 +2486,7 @@ static bool testHistories(Model& model) {
 
     const long numHistories = 3000;     // for each word
     std::vector<ParameterAlignment*> alns = alignmentParameters(model);
-    const std::vector<TKF91StochasticMapping*>& mappers = model.getMappers();
+    const std::vector<HistoryMapper*>& mappers = model.getMappers();
     if (mappers.empty() == true || mappers.size() != alns.size())
         {
         std::cout << "      " << mappers.size() << " mappers for " << alns.size() << " words" << std::endl;
@@ -2336,7 +2499,7 @@ static bool testHistories(Model& model) {
 
     for (size_t w=0; w<mappers.size(); w++)
         {
-        TKF91StochasticMapping* mapper = mappers[w];
+        HistoryMapper* mapper = mappers[w];
         ParameterAlignment* alnParm = nullptr;
         for (ParameterAlignment* a : alns)
             if ((int)a->getCognateIndex() == mapper->getCognateIndex())
@@ -2513,6 +2676,361 @@ static bool testHistories(Model& model) {
     return faults.empty() && numDrawn > 0;
 }
 
+/* The names of the nodes of a record of a history: a tip by its name, any
+   other node by the names of the tips below it, sorted and separated by
+   commas (as pip_mapping.py names them). */
+static std::vector<std::string> nodeLabels(const nlohmann::json& rec) {
+
+    const std::vector<int> left = rec["tree"]["left"].get<std::vector<int>>();
+    const std::vector<int> right = rec["tree"]["right"].get<std::vector<int>>();
+    const std::vector<int> leafRow = rec["tree"]["leafRow"].get<std::vector<int>>();
+    const std::vector<std::string> names = rec["tree"]["taxonName"].get<std::vector<std::string>>();
+    std::vector<std::vector<std::string>> below(left.size());
+    std::vector<std::string> labels(left.size());
+    for (size_t i=0; i<left.size(); i++)
+        {
+        if (leafRow[i] >= 0)
+            {
+            // (the root is a tip with a descendant: it is named by itself)
+            below[i].push_back(names[i]);
+            labels[i] = names[i];
+            continue;
+            }
+        for (int c : {left[i], right[i]})
+            if (c >= 0)
+                below[i].insert(below[i].end(), below[(size_t)c].begin(), below[(size_t)c].end());
+        std::sort(below[i].begin(), below[i].end());
+        for (size_t k=0; k<below[i].size(); k++)
+            labels[i] += (k > 0 ? "," : "") + below[i][k];
+        }
+    return labels;
+}
+
+/* Test "mappatterns": histories of the Poisson Indel Process against the
+   exact distribution. For every word, many histories are drawn. For every
+   column, how often each pattern is drawn (the nodes at which the
+   character is present, each with its state) is compared with the
+   probability pip_mapping.py gives it, and the numbers of characters that
+   reach no tip, by the branch of their insertion and by kind, with the
+   expected numbers.
+
+   The times of the events are checked too. With b the length of the
+   branch and mu the deletion rate, each of these has a known
+   distribution on its branch, whatever the column:
+
+     how long before the node a character that is at the node was
+     inserted, and how long after the upper end a character that does
+     not reach the node was deleted: density in proportion to exp(-mu w)
+     for 0 < w < b;
+     how long a character inserted and deleted on the branch lasted:
+     density in proportion to (b - d) mu exp(-mu d);
+     when it was inserted: uniform on (0, b - d).
+
+   Each time is turned into its distribution function, which is then
+   uniform on (0, 1): its mean is 1/2 and the mean of its square 1/3. */
+struct UniformCheck {
+
+    double n = 0.0, sum = 0.0, sumSq = 0.0;
+    void   add(double u) { n += 1.0; sum += u; sumSq += u * u; }
+    double zMean(void) const { return (sum / n - 0.5) / std::sqrt(1.0 / (12.0 * n)); }
+    double zSquare(void) const { return (sumSq / n - 1.0 / 3.0) / std::sqrt(4.0 / (45.0 * n)); }
+};
+
+static bool testMapPatterns(Model& model, const std::string& refFileName) {
+
+    std::vector<ParameterAlignment*> alns = alignmentParameters(model);
+    const std::vector<HistoryMapper*>& mappers = model.getMappers();
+    if (mappers.empty() == true || mappers.size() != alns.size())
+        {
+        std::cout << "      " << mappers.size() << " mappers for " << alns.size() << " words" << std::endl;
+        return false;
+        }
+
+    // the reference values
+    std::map<std::pair<size_t,size_t>,std::map<std::string,double>> refPatterns;
+    std::map<size_t,std::map<std::string,std::pair<double,double>>> refSilent;
+    {
+        std::ifstream ifs(refFileName);
+        std::string line;
+        while (std::getline(ifs, line))
+            {
+            std::istringstream is(line);
+            std::string word, text;
+            size_t w = 0, j = 0;
+            double p = 0.0, q = 0.0;
+            is >> word;
+            if (word == "pattern" && (is >> w >> j >> text >> p))
+                refPatterns[std::make_pair(w, j)][text] = p;
+            else if (word == "silent" && (is >> w >> text >> p >> q))
+                refSilent[w][text] = std::make_pair(p, q);
+            }
+    }
+    if (refPatterns.empty() == true || refSilent.size() != mappers.size())
+        {
+        std::cout << "      Could not read the patterns of " << mappers.size() << " words from \"" << refFileName << "\"" << std::endl;
+        return false;
+        }
+
+    const long numHistories = (mappers.size() > 50) ? 20000 : 100000;      // for each word
+    long numFaults = 0, numCells = 0, numSilentCells = 0, numColumns = 0;
+    double chiSquare = 0.0, largestZ = 0.0, largestSilentZ = 0.0;
+    std::string worst;
+    UniformCheck timeChecks[4];
+    const char* timeNames[4] = { "insertion before a node", "deletion after a node", "how long a hidden character lasts", "insertion of a hidden character" };
+    const double mu = model.findParameter<ParameterIndelRates>()->getDeletionRate();
+    std::vector<double> brlen, birthOf;
+
+    for (size_t w=0; w<mappers.size(); w++)
+        {
+        HistoryMapper* mapper = mappers[w];
+        if (mapper->getCognateIndex() != (int)w)
+            {
+            std::cout << "      the mappers are not in the order of the words" << std::endl;
+            return false;
+            }
+        std::vector<std::string> labels;
+        std::vector<std::map<std::vector<int>,long>> counts;
+        std::vector<long> numHidden, numSilent;
+        for (long h=0; h<numHistories; h++)
+            {
+            const MappedHistory hist = mapper->sampleHistory();
+            if (h == 0)
+                {
+                const nlohmann::json rec = mapper->historyToJson(hist, (int)w, 0);
+                labels = nodeLabels(rec);
+                brlen = rec["tree"]["branchLength"].get<std::vector<double>>();
+                numHidden.assign(labels.size(), 0);
+                numSilent.assign(labels.size(), 0);
+                }
+            for (const MappedLineage& lin : hist.lineages)
+                {
+                if (lin.column < 0)
+                    {
+                    // the node above which it was inserted is the last of its nodes in post-order
+                    size_t top = 0;
+                    for (size_t i=0; i<lin.presence.size(); i++)
+                        if (lin.presence[i])
+                            top = i;
+                    numSilent[top]++;
+                    continue;
+                    }
+                if ((size_t)lin.column >= counts.size())
+                    counts.resize((size_t)lin.column + 1);
+                counts[(size_t)lin.column][lin.nodeState]++;
+                }
+            birthOf.assign(hist.numLinks, 0.0);
+            for (size_t b=0; b<hist.events.size(); b++)
+                {
+                const double len = brlen[b];
+                const double all = -std::expm1(-mu * len);                  // 1 - exp(-mu b)
+                for (const MappedEvent& e : hist.events[b])
+                    {
+                    if (e.kind == MappedEvent::Substitution)
+                        continue;
+                    if (e.lineage >= 0)
+                        {
+                        const double w = (e.kind == MappedEvent::Insertion) ? len - e.time : e.time;
+                        timeChecks[(e.kind == MappedEvent::Insertion) ? 0 : 1].add(-std::expm1(-mu * w) / all);
+                        continue;
+                        }
+                    if (e.kind == MappedEvent::Insertion)
+                        {
+                        numHidden[b]++;
+                        birthOf[(size_t)e.link] = e.time;
+                        continue;
+                        }
+                    // the integral of (b - x) mu exp(-mu x) from 0 to d
+                    const double d = e.time - birthOf[(size_t)e.link];
+                    auto lasted = [&](double x) { return len * -std::expm1(-mu * x) - (1.0 / mu - std::exp(-mu * x) * (x + 1.0 / mu)); };
+                    timeChecks[2].add(lasted(d) / lasted(len));
+                    timeChecks[3].add(birthOf[(size_t)e.link] / (len - d));
+                    }
+                }
+            }
+
+        // the patterns of every column
+        for (size_t j=0; j<counts.size(); j++)
+            {
+            numColumns++;
+            const std::map<std::string,double>& exact = refPatterns[std::make_pair(w, j)];
+            std::map<std::string,long> drawn;
+            for (auto& c : counts[j])
+                {
+                std::vector<std::string> parts;
+                for (size_t i=0; i<c.first.size(); i++)
+                    if (c.first[i] >= 0)
+                        parts.push_back(labels[i] + ":" + std::to_string(c.first[i]));
+                std::sort(parts.begin(), parts.end(), [](const std::string& x, const std::string& y){ return x.substr(0, x.find(':')) < y.substr(0, y.find(':')); });
+                std::string text;
+                for (size_t k=0; k<parts.size(); k++)
+                    text += (k > 0 ? "|" : "") + parts[k];
+                drawn[text] = c.second;
+                if (exact.find(text) == exact.end())
+                    {
+                    if (numFaults++ < 5)
+                        std::cout << "      word " << w << " column " << j << ": the pattern " << text << " is drawn and is not in the reference" << std::endl;
+                    }
+                }
+            for (auto& e : exact)
+                {
+                const double expected = (double)numHistories * e.second;
+                if (expected < 5.0)
+                    continue;
+                const double z = ((double)drawn[e.first] - expected) / std::sqrt(expected * (1.0 - e.second) + 1.0e-300);
+                if (e.second < 1.0)
+                    {
+                    chiSquare += z * z * (1.0 - e.second);      // (observed - expected)^2 / expected
+                    numCells++;
+                    if (std::fabs(z) > largestZ)
+                        {
+                        largestZ = std::fabs(z);
+                        worst = "word " + std::to_string(w) + " column " + std::to_string(j) + " " + e.first;
+                        }
+                    }
+                else if (drawn[e.first] != numHistories)
+                    numFaults++;
+                }
+            }
+
+        // the characters that reach no tip
+        for (size_t i=0; i+1<labels.size(); i++)
+            {
+            auto it = refSilent[w].find(labels[i]);
+            if (it == refSilent[w].end())
+                {
+                if (numFaults++ < 5)
+                    std::cout << "      word " << w << ": no reference values for the node " << labels[i] << std::endl;
+                continue;
+                }
+            const double expected[2] = { it->second.first * (double)numHistories, it->second.second * (double)numHistories };
+            const long seen[2] = { numHidden[i], numSilent[i] };
+            for (int k=0; k<2; k++)
+                {
+                if (expected[k] <= 0.0)
+                    {
+                    if (seen[k] != 0)
+                        numFaults++;
+                    continue;
+                    }
+                numSilentCells++;
+                largestSilentZ = std::max(largestSilentZ, std::fabs((double)seen[k] - expected[k]) / std::sqrt(expected[k]));
+                }
+            }
+        }
+
+    // (the cells of a column sum to the number of histories: one degree of freedom less for a column)
+    const double df = (double)(numCells - numColumns);
+    const double chiZ = (chiSquare - df) / std::sqrt(2.0 * df);
+    std::cout << "      " << mappers.size() << " words, " << numHistories << " histories of each" << std::endl;
+    std::cout << "      patterns: " << numCells << " in " << numColumns << " columns, chi-square " << chiSquare << " on about " << df
+              << " degrees of freedom (z = " << chiZ << ", limit 5), largest z " << largestZ << " (limit 5.5; " << worst << ")" << std::endl;
+    std::cout << "      characters that reach no tip: " << numSilentCells << " numbers by word, branch and kind, largest z " << largestSilentZ << " (limit 5)" << std::endl;
+    double largestTimeZ = 0.0;
+    std::cout << "      times of the events, as their distribution functions (mean 1/2, mean square 1/3):" << std::endl;
+    for (int k=0; k<4; k++)
+        {
+        if (timeChecks[k].n < 100.0)
+            {
+            std::cout << "         too few events: " << timeNames[k] << std::endl;
+            numFaults++;
+            continue;
+            }
+        std::cout << "         " << std::setw(34) << std::left << timeNames[k] << std::right << " " << std::setw(9) << (long)timeChecks[k].n << " events, mean "
+                  << timeChecks[k].sum / timeChecks[k].n << " (z = " << timeChecks[k].zMean() << "), mean square " << timeChecks[k].sumSq / timeChecks[k].n
+                  << " (z = " << timeChecks[k].zSquare() << ")" << std::endl;
+        largestTimeZ = std::max(largestTimeZ, std::max(std::fabs(timeChecks[k].zMean()), std::fabs(timeChecks[k].zSquare())));
+        }
+    std::cout << "         (limit of z: 5)" << std::endl;
+    if (numFaults > 0)
+        std::cout << "      " << numFaults << " faults" << std::endl;
+    return numFaults == 0 && numCells > 0 && std::fabs(chiZ) < 5.0 && largestZ < 5.5 && largestSilentZ < 5.0 && largestTimeZ < 5.0;
+}
+
+/* Test "mapcounts": histories of the Poisson Indel Process against true
+   histories. Every word of pip_histories.json was drawn from the process
+   and is given with its true alignment and with seven counts of its true
+   history ("TrueHistories"). Histories drawn by the mapper given the
+   alignment have the distribution of the true history given the
+   alignment, so, over many words, the true counts and the means of the
+   mapper's counts agree: the sum over the words of their differences is
+   zero within its standard error, which the mapper's own draws give. */
+static bool testMapCounts(Model& model) {
+
+    const long numHistories = 400;      // for each word
+    const size_t numCounts = 7;
+    JsonData& jd = JsonData::jsonInstance();
+    const std::vector<std::string> countNames = jd.getJsonPointer("TrueHistoryCounts")->get<std::vector<std::string>>();
+    const std::vector<std::vector<double>> truth = jd.getJsonPointer("TrueHistories")->get<std::vector<std::vector<double>>>();
+    const std::vector<HistoryMapper*>& mappers = model.getMappers();
+    const std::vector<std::string> expectedNames = { "insertions", "deletions", "substitutions", "hidden", "silent", "insertionTimes", "deletionTimes" };
+    if (countNames != expectedNames || truth.size() != mappers.size() || mappers.size() < 50)
+        {
+        std::cout << "      this test needs the true histories of at least 50 words" << std::endl;
+        return false;
+        }
+
+    std::vector<double> sumTrue(numCounts, 0.0), sumMapped(numCounts, 0.0), variance(numCounts, 0.0);
+    for (size_t w=0; w<mappers.size(); w++)
+        {
+        if (mappers[w]->getCognateIndex() != (int)w)
+            {
+            std::cout << "      the mappers are not in the order of the words" << std::endl;
+            return false;
+            }
+        std::vector<double> s(numCounts, 0.0), ss(numCounts, 0.0);
+        for (long h=0; h<numHistories; h++)
+            {
+            const MappedHistory hist = mappers[w]->sampleHistory();
+            double x[numCounts] = { 0.0, 0.0, 0.0, (double)hist.numHiddenLinks, (double)(hist.numHiddenLinks + hist.numSilentLineages), 0.0, 0.0 };
+            for (const std::vector<MappedEvent>& events : hist.events)
+                for (const MappedEvent& e : events)
+                    {
+                    if (e.kind == MappedEvent::Insertion)
+                        {
+                        x[0] += 1.0;
+                        x[5] += e.time;
+                        }
+                    else if (e.kind == MappedEvent::Deletion)
+                        {
+                        x[1] += 1.0;
+                        x[6] += e.time;
+                        }
+                    else
+                        x[2] += 1.0;
+                    }
+            for (size_t k=0; k<numCounts; k++)
+                {
+                s[k] += x[k];
+                ss[k] += x[k] * x[k];
+                }
+            }
+        const double n = (double)numHistories;
+        for (size_t k=0; k<numCounts; k++)
+            {
+            const double mean = s[k] / n;
+            const double var = (ss[k] - n * mean * mean) / (n - 1.0);
+            sumTrue[k] += truth[w][k];
+            sumMapped[k] += mean;
+            // the true count is one draw, the mean is that of n draws, from the same distribution
+            variance[k] += var * (1.0 + 1.0 / n);
+            }
+        }
+
+    bool ok = true;
+    const double numWords = (double)mappers.size();
+    std::cout << "      " << mappers.size() << " words, " << numHistories << " histories of each; for a word, on average" << std::endl;
+    std::cout << "      " << std::setw(16) << "" << std::setw(12) << "true" << std::setw(12) << "mapper" << std::setw(10) << "z" << std::endl;
+    for (size_t k=0; k<numCounts; k++)
+        {
+        const double z = (sumMapped[k] - sumTrue[k]) / std::sqrt(variance[k]);
+        std::cout << "      " << std::setw(16) << countNames[k] << std::setw(12) << sumTrue[k] / numWords << std::setw(12) << sumMapped[k] / numWords << std::setw(10) << z << std::endl;
+        if (!(std::fabs(z) < 4.0))
+            ok = false;
+        }
+    std::cout << "      (limit of z: 4)" << std::endl;
+    return ok;
+}
+
 /* Test "generalmodel": see the comment at the top of the file. */
 static bool testGeneralModel(Model& model, RandomVariable& rng) {
 
@@ -2672,9 +3190,9 @@ int main(int argc, char* argv[]) {
     JsonData& jd = JsonData::jsonInstance();
     jd.readJsonFile(argv[2]);
     std::map<std::string,double> ref;
-    if (test != "subtrees" && test != "histories" && test != "pip" && test != "timing" && test != "columns" && test != "rates" && test != "ratesbranches" && needsNoReference == false)
+    if (test != "subtrees" && test != "histories" && test != "pip" && test != "timing" && test != "columns" && test != "rates" && test != "ratesbranches" && test != "mappatterns" && test != "mapcounts" && test != "branches" && needsNoReference == false)
         ref = readReference(argv[3]);
-    if (test != "subtrees" && test != "histories" && test != "pip" && test != "timing" && test != "columns" && test != "rates" && test != "ratesbranches" && needsNoReference == false && ref.empty() == true)
+    if (test != "subtrees" && test != "histories" && test != "pip" && test != "timing" && test != "columns" && test != "rates" && test != "ratesbranches" && test != "mappatterns" && test != "mapcounts" && test != "branches" && needsNoReference == false && ref.empty() == true)
         {
         std::cout << "Could not read reference values from \"" << argv[3] << "\"" << std::endl;
         return 1;
@@ -2700,7 +3218,7 @@ int main(int argc, char* argv[]) {
 
     // make the model and set the tree and the rates to the test values
     ThreadPool pool;
-    RandomVariable rng(20031);
+    RandomVariable rng((jd.getJsonPointer("TestSeed") != nullptr) ? jd.getValue<long>("TestSeed") : 20031);
     Model model(&rng, (test == "generalmodel") ? gtr : jc69, &pool);
     if (setTestValues(model) == false)
         return 1;
@@ -2717,6 +3235,8 @@ int main(int argc, char* argv[]) {
         passed = report("alignment move" + suffix, testAlignmentMove(model, rng, ref));
     else if (test == "rates" || test == "ratesbranches")
         passed = report("indel rates sampled from simulated alignments" + suffix, testSimulatedRates(model, rng, test == "ratesbranches"));
+    else if (test == "branches")
+        passed = report("branch-length move with data" + suffix, testBranches(model, rng));
     else if (test == "columns")
         passed = report("alignment move on simulated alignments" + suffix, testColumns(model, rng));
     else if (test == "gammashape")
@@ -2731,6 +3251,10 @@ int main(int argc, char* argv[]) {
         passed = report("topology move", testTopology(model, rng));
     else if (test == "generalmodel")
         passed = report("likelihood with the eigen system and with the Pade method", testGeneralModel(model, rng));
+    else if (test == "mappatterns")
+        passed = report("histories against their exact distribution" + suffix, testMapPatterns(model, argv[3]));
+    else if (test == "mapcounts")
+        passed = report("histories against true histories" + suffix, testMapCounts(model));
     else if (test == "histories")
         passed = report("histories of every word, event by event" + suffix, testHistories(model));
     else

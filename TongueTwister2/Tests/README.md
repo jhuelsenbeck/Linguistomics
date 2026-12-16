@@ -303,7 +303,9 @@ number of taxa. Under `pip`
 - the insertion rate is for the sequence as a whole, so it is not held below
   the deletion rate, and its prior is an exponential distribution with rate
   0.2 (that of the deletion rate stays 2);
-- histories are not sampled: the mapping frequency is ignored.
+- histories are drawn by `PIPStochasticMapping` and written in the records of
+  TKF91, with `"indelModel": "pip"` added (see "Histories under the Poisson
+  Indel Process" below).
 
 | File | Contents |
 |---|---|
@@ -319,6 +321,65 @@ number of taxa. Under `pip`
 | `indelrates` with a `_pip` reference file | The window move and the draw from the prior give the means and variances of two independent exponential distributions |
 | `columns` | With the tree and the rates fixed at the simulated values, the alignment move on the words of `pip_sim4.json` visits alignments with, on average, as many columns as the alignments that were simulated |
 | `rates` | The indel-rate move and the alignment move together, with the tree fixed, on `pip_posterior.json`: the means and standard deviations of the two rates are those of the exact posterior distribution, to 0.06 standard deviations |
+
+### The branch-length move with data
+
+| File | Contents |
+|---|---|
+| `pip_branches.py` | Draws 120 words of three taxa from the process, takes one taxon away from every third word, and finds the exact posterior means and standard deviations of the three branch lengths, with the alignments and the rates fixed, by summing over a grid. It writes `pip_branches.json` |
+| `pip_branches.json` | The words, the exact means and standard deviations, and the log posterior density at five sets of branch lengths |
+
+| Test | What it checks |
+|---|---|
+| `branches` | Before the run, the log likelihood plus the log prior equals the log density of `pip_branches.py` at five sets of branch lengths. Then 600,000 branch-length moves (seven minutes) with the alignments and the rates fixed: the means and standard deviations of the three branch lengths are within 0.04 posterior standard deviations of the exact ones, the trees of the words that lack a taxon keep the distances of the whole tree, and the log likelihood kept along the way is the log likelihood of the tree at the end |
+
+Fifteen runs of 600,000 moves with other seeds (`"TestSeed"` and `"TestSweeps"`
+in the JSON file) gave mean differences from the exact means of -0.002, -0.000
+and +0.001 posterior standard deviations for the three branches, each within
+one standard error of zero; a single run of that length is within about 0.01.
+With the factor of the multiplier left out of the proposal ratio of the move,
+the means are 0.057, 0.063 and 0.072 standard deviations too low (200,000
+moves), which is why the limit is 0.04.
+
+### Histories under the Poisson Indel Process
+
+`PIPStochasticMapping` draws, for every column, the rate category and the
+branch of the insertion, the state at every node the character reaches, where
+it is deleted, and the times of all three kinds of event. It also draws the
+characters that reach no tip, which are not in the alignment. The substitutions
+on a branch are drawn by the functions the TKF91 mapper uses; both mappers have
+them, and the writer of the records, from `HistoryMapper`.
+
+The tree of a word is rooted at a tip, the first taxon of the word, and the
+process runs away from it. The likelihood is the same whichever tip is the
+root. A history is not: it is a history away from that tip.
+
+PIP gives the characters of a sequence no order. A record has the lineages in
+the order of the columns, with the characters that are not in the alignment
+put among them in a uniform random order, so that an insertion can be written
+as "after" the link to its left, as under TKF91.
+
+| File | Contents |
+|---|---|
+| `pip_mapping.py` | The independent Python version: the exact probability of every pattern of a column (the nodes at which the character is present, each with its state), the expected numbers of characters that reach no tip, and a simulator that keeps the true history of a word. It checks the formulas against 600,000 simulated words and writes the files below |
+| `toy3_pip_patterns.txt`, `toy4_pip_patterns.txt` | Every pattern of every column of `toy3.json` and `toy4.json` with its probability, and the expected numbers of characters that reach no tip for every branch |
+| `toy3_pip_gamma_patterns.txt`, `toy4_pip_gamma_patterns.txt` | The same with gamma-distributed substitution rates |
+| `pip_histories.json` | 300 words of four taxa drawn from the process, each with its true alignment and seven counts of its true history |
+
+| Test | What it checks |
+|---|---|
+| `mappatterns` | For every word, 100,000 histories (20,000 for `toy3.json`). The patterns drawn for every column have the frequencies of the reference file (chi-square over all patterns, and the largest single difference); the numbers of characters that reach no tip, by branch and kind, have the expected values; and the times of insertions and deletions, each turned into its distribution function, are uniform |
+| `mapcounts` | For the words of `pip_histories.json`, the mapper's mean numbers of insertions, deletions, substitutions and characters that reach no tip, and its mean sums of the times of insertions and deletions, equal those of the true histories, within the standard error the mapper's own draws give |
+| `histories` with a `_pip` reference file | The test of the TKF91 records on the records of PIP: on every branch the events, applied in the order of time, turn the sequence at the upper end into the sequence at the lower end |
+
+Three deliberate errors were put in the mapper, one at a time, to see what the
+tests find. `mappatterns` failed with 20% too few characters inserted and
+deleted on a branch (z = 27), with a character that leaves no residue deleted
+too early (chi-square 8,279 on 150 degrees of freedom), and with the time of
+an insertion drawn uniformly on its branch (z = 173). `mapcounts` did not fail
+with any of the three: it compares 300 true histories, each a single draw, and
+is the weaker test. The number of substitutions is compared only there, to
+about 2%; the functions that draw them are tested by `paths`.
 
 The test `timing` is not part of `make test`. `python3 pip_timing.py <directory>`
 writes cases of 4 to 256 taxa and sequences of 4 to 64 residues, and

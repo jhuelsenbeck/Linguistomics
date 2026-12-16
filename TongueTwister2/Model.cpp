@@ -19,6 +19,7 @@
 #include "RateMatrix.hpp"
 #include "States.hpp"
 #include "Threads.hpp"
+#include "PIPStochasticMapping.hpp"
 #include "TKF91StochasticMapping.hpp"
 #include "TransitionProbabilitiesCpu.hpp"
 #include "TransitionProbabilitiesGpu.hpp"
@@ -271,8 +272,6 @@ bool Model::initializeCalculators(void) {
        
     // assign a likelihood calculator to each alignment: of TKF91, or of the Poisson Indel Process
     const bool usePIP = UserSettings::userSettings().getUsePIP();
-    if (usePIP == true && UserSettings::userSettings().getMappingFrequency() != 0)
-        std::cout << "   * Histories are not sampled under the Poisson Indel Process: the mapping frequency is ignored" << std::endl;
     size_t cognateIdx = 0;
     for (size_t i=0; i<parameters.size(); i++)
         {
@@ -281,8 +280,8 @@ bool Model::initializeCalculators(void) {
             ParameterAlignment* aln = dynamic_cast<ParameterAlignment*>(parameters[i]);
             if (usePIP == true)
                 {
-                // (there is no stochastic mapper for the Poisson Indel Process yet)
                 calculators.push_back(new PIPLikelihood(tiProbs, aln, t, r, f));
+                mappers.push_back(new PIPStochasticMapping(tiProbs, aln, t, r, f, rateMatrix, modelType, rng));
                 }
             else
                 {

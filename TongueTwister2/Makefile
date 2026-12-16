@@ -98,6 +98,7 @@ CORE_SRCS = \
     Container.cpp \
     Ctmc.cpp \
     FileManager.cpp \
+    HistoryMapper.cpp \
     JsonData.cpp \
     LikelihoodCalculator.cpp \
     MathCache.cpp \
@@ -121,6 +122,7 @@ CORE_SRCS = \
     ParameterTree.cpp \
     Partition.cpp \
     PIPLikelihood.cpp \
+    PIPStochasticMapping.cpp \
     Probability.cpp \
     RandomVariable.cpp \
     RateMatrix.cpp \
@@ -237,8 +239,11 @@ MathCache.o: MathCache.cpp MathCache.hpp Container.hpp
 LikelihoodCalculator.o: LikelihoodCalculator.cpp LikelihoodCalculator.hpp MathCache.hpp TKF91Chain.hpp
 TKF91Chain.o: TKF91Chain.cpp TKF91Chain.hpp TKF91BranchFactors.hpp
 PIPLikelihood.o: PIPLikelihood.cpp PIPLikelihood.hpp TKF91Chain.hpp Threads.hpp
+Model.o: Model.cpp Model.hpp HistoryMapper.hpp PIPStochasticMapping.hpp PIPLikelihood.hpp TKF91StochasticMapping.hpp
 RateMatrix.o: RateMatrix.cpp RateMatrix.hpp
-TKF91StochasticMapping.o: TKF91StochasticMapping.cpp TKF91StochasticMapping.hpp TKF91Chain.hpp
+TKF91StochasticMapping.o: TKF91StochasticMapping.cpp TKF91StochasticMapping.hpp TKF91Chain.hpp HistoryMapper.hpp
+HistoryMapper.o: HistoryMapper.cpp HistoryMapper.hpp
+PIPStochasticMapping.o: PIPStochasticMapping.cpp PIPStochasticMapping.hpp PIPLikelihood.hpp HistoryMapper.hpp
 TransitionProbabilities.o: TransitionProbabilities.cpp TransitionProbabilities.hpp ParameterGammaShape.hpp
 ParameterGammaShape.o: ParameterGammaShape.cpp ParameterGammaShape.hpp
 UpdateGammaShape.o: UpdateGammaShape.cpp UpdateGammaShape.hpp ParameterGammaShape.hpp
@@ -308,13 +313,21 @@ test: $(TEST_TARGET)
 	./$(TEST_TARGET) alignment   Tests/toy3.json Tests/toy3_pip_gamma_reference.txt
 	./$(TEST_TARGET) columns     Tests/pip_sim4.json Tests/toy3_pip_reference.txt
 	./$(TEST_TARGET) rates       Tests/pip_posterior.json Tests/toy3_pip_reference.txt
+	./$(TEST_TARGET) branches    Tests/pip_branches.json Tests/toy3_pip_reference.txt
+	./$(TEST_TARGET) histories   Tests/toy4.json Tests/toy4_pip_reference.txt
+	./$(TEST_TARGET) histories   Tests/toy4.json Tests/toy4_pip_gamma_reference.txt
+	./$(TEST_TARGET) mappatterns Tests/toy3.json Tests/toy3_pip_patterns.txt
+	./$(TEST_TARGET) mappatterns Tests/toy4.json Tests/toy4_pip_patterns.txt
+	./$(TEST_TARGET) mappatterns Tests/toy3.json Tests/toy3_pip_gamma_patterns.txt
+	./$(TEST_TARGET) mappatterns Tests/toy4.json Tests/toy4_pip_gamma_patterns.txt
+	./$(TEST_TARGET) mapcounts   Tests/pip_histories.json Tests/toy3_pip_reference.txt
 	@echo "All tests passed"
 
 # the test program is every object file of the program except main.o
 $(TEST_TARGET): $(filter-out main.o,$(OBJS)) $(TEST_OBJ)
 	$(CXX) $(CXXFLAGS) -o $@ $^ $(LDFLAGS)
 
-$(TEST_OBJ): Tests/tests.cpp TKF91BranchFactors.hpp PIPLikelihood.hpp
+$(TEST_OBJ): Tests/tests.cpp TKF91BranchFactors.hpp PIPLikelihood.hpp HistoryMapper.hpp
 	$(CXX) $(CXXFLAGS) -I. -c $< -o $@
 
 # =============================================================================

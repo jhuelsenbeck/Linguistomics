@@ -27,7 +27,6 @@ class UserSettings {
         int                     getMappingFrequency(void) { return mappingFrequency; }
         int                     getNumChains(void) { return numChains; }
         int                     getNumMcmcCycles(void) { return numMcmcCycles; }
-        int                     getNumIndelCategories(void) { return numIndelCategories; }
         int                     getNumRateCategories(void) { return numRateCategories; }
         void                    setNumRateCategories(int x) { numRateCategories = x; }
 
@@ -63,7 +62,6 @@ class UserSettings {
         std::set<std::string>   givenOnCommandLine;     // the options given on the command line, by their short names
         double                  branchLengthLambda;
         int                     checkPointFrequency;
-        int                     numIndelCategories;
         int                     numMcmcCycles;
         int                     numRateCategories;
         int                     printFrequency;

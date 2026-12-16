@@ -12,7 +12,7 @@ class RandomVariable;
 class RateMatrix;
 class States;
 class ThreadPool;
-class TKF91StochasticMapping;
+class HistoryMapper;
 class TransitionProbabilities;
 
 
@@ -28,7 +28,7 @@ class Model {
         void                                    sampleHistories(long generation, std::string& baseOutputFileName);
         const std::vector<LikelihoodTask*>&   getCalculators(void) const { return calculators; }
         size_t                                  getNumCalculators(void) const { return calculators.size(); }
-        const std::vector<TKF91StochasticMapping*>& getMappers(void) const { return mappers; }
+        const std::vector<HistoryMapper*>&      getMappers(void) const { return mappers; }
         size_t                                  getNumStates(void) { return numStates; }
         const std::vector<Parameter*>&          getParameters(void) { return parameters; }
         RateMatrix*                             getRateMatrix(void) { return rateMatrix; }
@@ -65,7 +65,7 @@ class Model {
         size_t                                  numStates;
         std::vector<Parameter*>                 parameters;
         std::vector<LikelihoodTask*>      calculators;
-        std::vector<TKF91StochasticMapping*>    mappers;
+        std::vector<HistoryMapper*>             mappers;
         std::set<TaxonMask,TaxonMaskLess>       uniqueTaxonCombinations;
         
                                                 // current state: cached log-likelihoods (the accepted/known-good values)

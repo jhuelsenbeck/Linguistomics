@@ -71,10 +71,12 @@ class PIPLikelihood : public LikelihoodTask {
     protected:
         double                          computeLnLikelihood(void) override;
 
-    private:
+    protected:
         void                            readTree(void);
         void                            setBranchFactors(void);
         double                          columnProbability(size_t column);
+        int                             readColumn(size_t column);
+        void                            upwardPass(size_t k, int numResidues);
         double*                         partialAt(size_t node) { return partials.data() + node * numStates; }
 
                                         // a partial below this is brought back to one, and its log kept
@@ -117,6 +119,8 @@ class PIPLikelihood : public LikelihoodTask {
         std::vector<double>             lnScale;
         std::vector<double>             termValue;
         std::vector<double>             termLnScale;
+        std::vector<int>                termNode;        // the node of a term
+        std::vector<int>                termCategory;    // and its rate category
 };
 
 #endif

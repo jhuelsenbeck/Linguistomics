@@ -151,13 +151,12 @@ void PIPLikelihood::setBranchFactors(void) {
         }
 }
 
-/* p(c) for one column: the average over the rate categories. */
-double PIPLikelihood::columnProbability(size_t column) {
+/* The residues of the column at and below every node, and the states
+   at the tips. Returns the number of residues of the column. */
+int PIPLikelihood::readColumn(size_t column) {
 
     const size_t n = numStates;
-    const size_t root = numNodes - 1;
 
-    // the residues of the column at and below every node
     int numResidues = 0;
     for (size_t i=0; i<numNodes; i++)
         {
@@ -184,105 +183,125 @@ double PIPLikelihood::columnProbability(size_t column) {
     if (numResidues == 0)
         Msg::error("All-gap column " + std::to_string(column) + " in the alignment passed to the PIP calculator");
 
-    termValue.clear();
-    termLnScale.clear();
+    return numResidues;
+}
 
-    for (size_t k=0; k<numCategories; k++)
+/* One pass up the tree for the rate category k: the partials of every
+   node with a residue at or below it, and a term for every node above
+   which the character can have been inserted. */
+void PIPLikelihood::upwardPass(size_t k, int numResidues) {
+
+    const size_t n = numStates;
+    const size_t root = numNodes - 1;
+
+    for (size_t i=0; i<numNodes; i++)
         {
-        for (size_t i=0; i<numNodes; i++)
-            {
-            if (residuesBelow[i] == 0)
-                continue;                       // its branch counts as noResidueBelow
-            lnScale[i] = 0.0;
-            double* const li = partialAt(i);
+        if (residuesBelow[i] == 0)
+            continue;                       // its branch counts as noResidueBelow
+        lnScale[i] = 0.0;
+        double* const li = partialAt(i);
 
-            if (poLeft[i] < 0)
+        if (poLeft[i] < 0)
+            {
+            // a tip with a residue and no descendant
+            for (size_t a=0; a<n; a++)
+                li[a] = 0.0;
+            li[tipState[i]] = 1.0;
+            }
+        else
+            {
+            for (size_t a=0; a<n; a++)
+                li[a] = 1.0;
+            for (int pass=0; pass<2; pass++)
                 {
-                // a tip with a residue and no descendant
-                for (size_t a=0; a<n; a++)
-                    li[a] = 0.0;
-                li[tipState[i]] = 1.0;
-                }
-            else
-                {
-                for (size_t a=0; a<n; a++)
-                    li[a] = 1.0;
-                for (int pass=0; pass<2; pass++)
+                const int c = (pass == 0) ? poLeft[i] : poRight[i];
+                if (c < 0)
+                    continue;               // the root tip has one descendant
+                if (residuesBelow[c] == 0)
                     {
-                    const int c = (pass == 0) ? poLeft[i] : poRight[i];
-                    if (c < 0)
-                        continue;               // the root tip has one descendant
-                    if (residuesBelow[c] == 0)
-                        {
-                        const double q = noResidueBelow[c];
-                        for (size_t a=0; a<n; a++)
-                            li[a] *= q;
-                        continue;
-                        }
-                    // the character is still there at the descendant (a residue below it needs that)
-                    const double* const tp = tiProbs->getTransitionProbability(poBranchLength[c], k).begin();
-                    const double sc = survival[c];
-                    if (poLeft[c] < 0)
-                        {
-                        const size_t g = (size_t)tipState[c];
-                        for (size_t a=0; a<n; a++)
-                            li[a] *= sc * tp[a * n + g];
-                        }
-                    else
-                        {
-                        const double* const lc = partialAt((size_t)c);
-                        for (size_t a=0; a<n; a++)
-                            {
-                            const double* const row = tp + a * n;   // row = from-state, column = to-state
-                            double dot = 0.0;
-                            for (size_t g=0; g<n; g++)
-                                dot += row[g] * lc[g];
-                            li[a] *= sc * dot;
-                            }
-                        lnScale[i] += lnScale[c];
-                        }
+                    const double q = noResidueBelow[c];
+                    for (size_t a=0; a<n; a++)
+                        li[a] *= q;
+                    continue;
                     }
-                if (i == root)
+                // the character is still there at the descendant (a residue below it needs that)
+                const double* const tp = tiProbs->getTransitionProbability(poBranchLength[c], k).begin();
+                const double sc = survival[c];
+                if (poLeft[c] < 0)
                     {
-                    // the root is a tip: the character there has the state that is seen, or the root shows no residue
-                    const int seen = tipState[i];
+                    const size_t g = (size_t)tipState[c];
+                    for (size_t a=0; a<n; a++)
+                        li[a] *= sc * tp[a * n + g];
+                    }
+                else
+                    {
+                    const double* const lc = partialAt((size_t)c);
                     for (size_t a=0; a<n; a++)
                         {
-                        if ((int)a != seen)
-                            li[a] = 0.0;
+                        const double* const row = tp + a * n;   // row = from-state, column = to-state
+                        double dot = 0.0;
+                        for (size_t g=0; g<n; g++)
+                            dot += row[g] * lc[g];
+                        li[a] *= sc * dot;
                         }
+                    lnScale[i] += lnScale[c];
                     }
                 }
-
-            // keep the partials away from zero on large trees
-            double biggest = 0.0;
-            for (size_t a=0; a<n; a++)
+            if (i == root)
                 {
-                if (li[a] > biggest)
-                    biggest = li[a];
-                }
-            if (biggest > 0.0 && biggest < smallPartial)
-                {
-                const double inv = 1.0 / biggest;
+                // the root is a tip: the character there has the state that is seen, or the root shows no residue
+                const int seen = tipState[i];
                 for (size_t a=0; a<n; a++)
-                    li[a] *= inv;
-                lnScale[i] += std::log(biggest);
-                }
-
-            // a node with every residue of the column at or below it is a place the character can have been inserted above
-            if (residuesBelow[i] == numResidues)
-                {
-                double sum = 0.0;
-                for (size_t a=0; a<n; a++)
-                    sum += equilibriumFrequencies[a] * li[a];
-                if (sum > 0.0)
                     {
-                    termValue.push_back(iotaBeta[i] * sum);
-                    termLnScale.push_back(lnScale[i]);
+                    if ((int)a != seen)
+                        li[a] = 0.0;
                     }
                 }
             }
+
+        // keep the partials away from zero on large trees
+        double biggest = 0.0;
+        for (size_t a=0; a<n; a++)
+            {
+            if (li[a] > biggest)
+                biggest = li[a];
+            }
+        if (biggest > 0.0 && biggest < smallPartial)
+            {
+            const double inv = 1.0 / biggest;
+            for (size_t a=0; a<n; a++)
+                li[a] *= inv;
+            lnScale[i] += std::log(biggest);
+            }
+
+        // a node with every residue of the column at or below it is a place the character can have been inserted above
+        if (residuesBelow[i] == numResidues)
+            {
+            double sum = 0.0;
+            for (size_t a=0; a<n; a++)
+                sum += equilibriumFrequencies[a] * li[a];
+            if (sum > 0.0)
+                {
+                termValue.push_back(iotaBeta[i] * sum);
+                termLnScale.push_back(lnScale[i]);
+                termNode.push_back((int)i);
+                termCategory.push_back((int)k);
+                }
+            }
         }
+}
+
+/* p(c) for one column: the average over the rate categories. */
+double PIPLikelihood::columnProbability(size_t column) {
+
+    const int numResidues = readColumn(column);
+
+    termValue.clear();
+    termLnScale.clear();
+    termNode.clear();
+    termCategory.clear();
+    for (size_t k=0; k<numCategories; k++)
+        upwardPass(k, numResidues);
 
     if (termValue.empty())
         return 0.0;

@@ -25,7 +25,6 @@ UserSettings::UserSettings(void) {
     matrixExpBackend            = autoBackend;
     calculateMarginalLikelihood = false;
     numRateCategories           = 1;
-    numIndelCategories          = 1;
     useOnlyCompleteWords        = false;
     useClockConstraint          = false;
     estimateTopology            = false;
@@ -117,12 +116,6 @@ void UserSettings::readCommandLineArguments(int argc, char* argv[]) {
         .default_value(1)
         .scan<'i', int>()
         .help("Number of gamma rate categories for substitution (1 = no rate variation)");
-    
-    // gamma rate categories for indels
-    program.add_argument("-i", "--gamma-indel")
-        .default_value(1)
-        .scan<'i', int>()
-        .help("Number of gamma indel categories (1 = no indel rate variation)");
     
     // calculate marginal likelihood
     program.add_argument("-z", "--marginal")
@@ -235,7 +228,6 @@ void UserSettings::readCommandLineArguments(int argc, char* argv[]) {
     numRateCategories   = program.get<int>("-g");
     if (numRateCategories < 1 || numRateCategories > maxNumRateCategories)
         Msg::error("The number of gamma rate categories must be between 1 and " + std::to_string(maxNumRateCategories));
-    numIndelCategories  = program.get<int>("-i");
     firstBurnLength     = program.get<int>("-fb");
     preburninLength     = program.get<int>("-pbl");
     tuneLength          = program.get<int>("-tl");
@@ -554,7 +546,6 @@ void UserSettings::print(void) {
         std::cout << "   * Substitution rates across columns       = equal" << std::endl;
     else
         std::cout << "   * Substitution rates across columns       = gamma, " << numRateCategories << " categories" << std::endl;
-    //std::cout << "   * Number of gamma indel categories        = " << numIndelCategories << std::endl;
     std::cout << "   * Branch length prior parameter           = " << branchLengthLambda << std::endl;
     if (seed == 0)
         std::cout << "   * Random number seed                      = Current time" << std::endl;
